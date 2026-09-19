@@ -2,10 +2,11 @@
 // feed. Unlike the Spotify/Pocket Casts tabs, this needs no fuzzy title
 // matching at all: the URL itself already carries the show's exact Apple
 // ID (.../podcast/<slug>/id1234567890), so this is a single exact lookup
-// against Apple's own public Lookup API (which, like the Search API used
-// in js/itunes.js, sends no CORS headers - hence the proxy).
+// against Apple's own public Lookup API. Goes through js/itunes.js's
+// fetchItunesJson(), which prefers a direct call from the visitor's own
+// browser (via a relay iframe, see js/itunes-relay.js) over our proxy.
 
-import { proxyFetch } from "./proxy-client.js";
+import { fetchItunesJson } from "./itunes.js";
 
 function extractAppleId(url) {
   const match = /\/id(\d+)/.exec(url);
@@ -22,8 +23,7 @@ export async function resolveItunesToFeeds(url) {
   }
 
   const lookupUrl = `https://itunes.apple.com/lookup?id=${id}`;
-  const res = await proxyFetch(lookupUrl);
-  const data = await res.json();
+  const data = await fetchItunesJson(lookupUrl);
   const results = data.results || [];
 
   const candidates = results

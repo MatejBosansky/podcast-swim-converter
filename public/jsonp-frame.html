@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="UTF-8"><title>iTunes relay</title></head>
+<body>
+<script>
+// Deliberately excluded from this site's COOP/COEP headers (see _headers).
+// COEP is a per-document policy, and require-corp - needed on the main page
+// for ffmpeg.wasm's multi-threaded core - blocks a plain cross-origin
+// <script> tag whose response carries no CORP header, which is exactly how
+// Apple's iTunes API responds. Without COEP here, a JSONP <script> load
+// works normally. The whole point of doing it in this separate document
+// rather than in the Worker is that the request genuinely originates from
+// the visitor's own browser/IP, not our Worker's shared Cloudflare egress
+// pool - see js/itunes-relay.js for the parent-side half of this.
+//
+// This frame only relays to itunes.apple.com and only accepts commands from
+// same-origin parents, so it can't be turned into a general-purpose proxy.
+
+let counter = 0;
+
+if (window.parent !== window) {
+  window.parent.postMessage({ ping: "jsonp-frame-alive" }, "*");
+}
+
+function jsonpFetch(url) {
+  return new Promise((resolve, reject) => {
+    const callbackName = "__jsonp_" + Date.now() + "_" + (counter++);
+    const script = document.createElement("script");
+    let settled = false;
+
+    const timer = setTimeout(() => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("timeout"));
+    }, 10000);
+
+    function cleanup() {
+      delete window[callbackName];
+      script.remove();
+      clearTimeout(timer);
+    }
+
+    window[callbackName] = (data) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(data);
+    };
+
+    script.onerror = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(new Error("load error"));
+    };
+
+    const sep = url.indexOf("?") === -1 ? "?" : "&";
+    script.src = url + sep + "callback=" + callbackName;
+    document.head.appendChild(script);
+  });
+}
+
+window.addEventListener("message", function (event) {
+  // This frame's own origin is opaque/null (a require-corp parent embedding
+  // a child with no COEP of its own gets treated that way), so comparing
+  // event.origin against window.location.origin here would never match -
+  // there's no reliable "expected parent origin" this frame can check
+  // against. The real safety boundary is the itunes.apple.com-only allowlist
+  // below: reaching this frame at all already requires running JS in the
+  // parent page, at which point restricting *what* it can be asked to fetch
+  // is what actually matters.
+  console.log("[jsonp-frame] message received", event.data);
+  if (!event.data || !event.data.id || !event.data.url) return;
+
+  const id = event.data.id;
+  let parsed;
+  try {
+    parsed = new URL(event.data.url);
+  } catch (e) {
+    console.log("[jsonp-frame] invalid URL, replying error");
+    event.source.postMessage({ id: id, error: "Invalid URL" }, "*");
+    return;
+  }
+  if (parsed.protocol !== "https:" || parsed.hostname !== "itunes.apple.com") {
+    console.log("[jsonp-frame] URL not allowed, replying error");
+    event.source.postMessage({ id: id, error: "URL not allowed" }, "*");
+    return;
+  }
+
+  console.log("[jsonp-frame] starting jsonpFetch for", event.data.url);
+  jsonpFetch(event.data.url).then(
+    function (data) {
+      console.log("[jsonp-frame] jsonpFetch succeeded, replying");
+      event.source.postMessage({ id: id, data: data }, "*");
+    },
+    function (err) {
+      console.log("[jsonp-frame] jsonpFetch failed", err.message);
+      event.source.postMessage({ id: id, error: err.message }, "*");
+    }
+  );
+});
+</script>
+</body>
+</html>

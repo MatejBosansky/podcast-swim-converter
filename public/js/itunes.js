@@ -1,9 +1,27 @@
 // Shared "find this show's public RSS feed by title" step, used by both the
-// Spotify and Pocket Casts resolvers (js/spotify.js, js/pocketcasts.js).
-// Apple's iTunes Search API sends no CORS headers, so this goes through our
-// proxy route.
+// Spotify and Pocket Casts resolvers (js/spotify.js, js/pocketcasts.js), and
+// the fetch helper the direct iTunes-lookup tab also uses (js/itunes-lookup.js).
 
+import { fetchItunesViaVisitor } from "./itunes-relay.js";
 import { proxyFetch } from "./proxy-client.js";
+
+// Prefer the visitor's own browser (via a same-origin relay iframe - see
+// js/itunes-relay.js) over our own Worker's proxy. In production, every
+// visitor's iTunes lookups were going through our Worker's shared Cloudflare
+// egress IP pool, which got rate-limited/blocked by Apple (~20 req/min per
+// IP) from cumulative traffic that had nothing to do with any one visitor's
+// own usage. Routing via the visitor's own IP instead gives each visitor
+// their own budget. Falls back to the proxy if the relay fails for any
+// reason (e.g. Apple ever drops JSONP support, which isn't part of their
+// formal documented contract).
+export async function fetchItunesJson(url) {
+  try {
+    return await fetchItunesViaVisitor(url);
+  } catch {
+    const res = await proxyFetch(url);
+    return res.json();
+  }
+}
 
 // Episode titles are often "Show Name: Episode Title", "Show Name 405:
 // Episode Title", "Episode Title | Show Name", etc. Try progressively
@@ -35,8 +53,8 @@ async function searchOnce(term) {
   });
   const itunesUrl = `https://itunes.apple.com/search?${searchParams}`;
 
-  const searchRes = await proxyFetch(itunesUrl);
-  const results = (await searchRes.json()).results || [];
+  const data = await fetchItunesJson(itunesUrl);
+  const results = data.results || [];
 
   return results
     .filter((r) => r.feedUrl)
