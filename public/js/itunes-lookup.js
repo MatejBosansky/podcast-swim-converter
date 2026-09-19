@@ -5,7 +5,7 @@
 // against Apple's own public Lookup API (which, like the Search API used
 // in js/itunes.js, sends no CORS headers - hence the proxy).
 
-import { proxyFetch } from "./proxy-client.js";
+import { fetchItunesJson } from "./itunes.js";
 
 function extractAppleId(url) {
   const match = /\/id(\d+)/.exec(url);
@@ -22,8 +22,7 @@ export async function resolveItunesToFeeds(url) {
   }
 
   const lookupUrl = `https://itunes.apple.com/lookup?id=${id}`;
-  const res = await proxyFetch(lookupUrl);
-  const data = await res.json();
+  const data = await fetchItunesJson(lookupUrl);
   const results = data.results || [];
 
   const candidates = results
