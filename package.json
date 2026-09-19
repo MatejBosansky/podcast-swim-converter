@@ -2,9 +2,9 @@
   "name": "podcast-swim-converter",
   "private": true,
   "version": "0.1.0",
-  "description": "Browser-based podcast re-mastering for bone-conduction swim headphones. Static site + one Cloudflare Pages Function for CORS proxying; all audio conversion runs on visitor hardware.",
+  "description": "Browser-based podcast re-mastering for bone-conduction swim headphones. Cloudflare Worker with static assets, one dynamic route for CORS proxying; all audio conversion runs on visitor hardware.",
   "scripts": {
-    "dev": "npx wrangler@latest pages dev .",
-    "deploy": "npx wrangler@latest pages deploy ."
+    "dev": "npx wrangler@latest dev",
+    "deploy": "npx wrangler@latest deploy"
   }
 }

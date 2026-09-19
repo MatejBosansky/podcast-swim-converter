@@ -1,20 +1,16 @@
-// Cloudflare Pages Function: GET /api/proxy?url=<encoded target>
+// Cloudflare Worker entry point. This project uses Cloudflare's "Workers
+// with static assets" model (what the dashboard's Git integration actually
+// provisions today, even under the "Pages" UI) rather than classic Pages +
+// Pages Functions. This Worker handles the one dynamic route (/api/proxy)
+// itself; every other request falls through to the static assets binding.
 //
-// The only reason this exists is CORS. Most podcast RSS feeds, episode CDNs,
-// and the iTunes Search API don't send Access-Control-Allow-Origin, so the
-// browser can't fetch() them directly to hand bytes to ffmpeg.wasm. This
-// function does nothing but relay GET requests to https:// URLs and add
-// permissive CORS headers to the response - it never runs ffmpeg, never
-// stores anything, and forwards no cookies/auth from the visitor.
-//
-// It is intentionally scoped down from a general-purpose open proxy:
-//   - GET only, https:// targets only
-//   - rejects localhost/private/link-local hosts (defense in depth; Cloudflare's
-//     own network already blocks most of these at the fetch() layer)
-//   - rejects requests whose Sec-Fetch-Site says they came from another site,
-//     so this can't be casually hot-linked/embedded from other pages
-//   - caps the response size to match the ~1.5GB ceiling ffmpeg.wasm itself
-//     imposes client-side, so we're not proxying arbitrarily large payloads
+// Why /api/proxy exists at all: most podcast RSS feeds, episode CDNs, and
+// the iTunes Search API don't send CORS headers, so the browser can't
+// fetch() them directly. See README.md for the full explanation. The proxy
+// logic itself is unchanged from the original Pages Function - Pages
+// Functions and plain Workers run on the same runtime and the same Request/
+// Response/fetch APIs, so nothing here needed to change except how it's
+// wired up.
 
 const MAX_BYTES = 1.5 * 1024 * 1024 * 1024; // 1.5GB
 const FETCH_TIMEOUT_MS = 30_000;
@@ -63,9 +59,7 @@ function limitStream(body, maxBytes) {
   return body.pipeThrough(transform);
 }
 
-export async function onRequestGet(context) {
-  const { request } = context;
-
+async function handleProxy(request) {
   const secFetchSite = request.headers.get("Sec-Fetch-Site");
   if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
     return jsonError("This endpoint only serves requests from the app itself.", 403);
@@ -126,6 +120,15 @@ export async function onRequestGet(context) {
   return new Response(body, { status: 200, headers });
 }
 
-export async function onRequestPost() {
-  return jsonError("Method not allowed.", 405);
-}
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/proxy") {
+      if (request.method === "GET") return handleProxy(request);
+      return jsonError("Method not allowed.", 405);
+    }
+
+    return env.ASSETS.fetch(request);
+  },
+};

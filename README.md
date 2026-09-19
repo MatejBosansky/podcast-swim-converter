@@ -12,11 +12,11 @@ The original app ran ffmpeg server-side, which means every conversion costs
 you compute/hosting. This version moves the actual audio processing into the
 browser via [ffmpeg.wasm](https://ffmpegwasm.netlify.app/), so:
 
-- Hosting is a static site (Cloudflare Pages, free, unmetered bandwidth for
-  static assets).
-- The only server-side code is one small Function that proxies a handful of
-  cross-origin fetches (see [Architecture](#architecture)) — it never touches
-  or stores audio, and does no processing.
+- Hosting is almost entirely static assets (Cloudflare Workers' free tier,
+  unmetered bandwidth for static assets).
+- The only server-side code is a few lines in `worker.js` that proxy a
+  handful of cross-origin fetches (see [Architecture](#architecture)) — it
+  never touches or stores audio, and does no processing.
 - Uploaded files never leave the visitor's device at all.
 
 ## What it does to the audio
@@ -32,20 +32,27 @@ Same filter chain as the original, ported 1:1 into [`js/filters.js`](js/filters.
 
 ## Architecture
 
+This runs as one Cloudflare Worker with a static assets binding (what
+Cloudflare's dashboard now provisions when you connect a Git repo — even
+though the UI still says "Pages," it's the newer Workers-with-assets model,
+not classic Pages Functions). `worker.js` is the only server-side code:
+
 ```
 ┌─────────────────────────────┐        ┌────────────────────────────┐
-│  Static site (Cloudflare     │        │  functions/api/proxy.js    │
-│  Pages, free tier)            │        │  (Cloudflare Pages         │
-│                                │  CORS  │  Function, free tier)     │
-│  index.html / css / js        │───────▶│                            │
-│  ffmpeg.wasm (loaded from CDN,│ proxy  │  Relays a GET to a https://│
-│  runs the filter chain on     │  only  │  URL, adds permissive CORS│
-│  visitor's CPU)                │        │  headers. No audio         │
-│                                │        │  processing, no storage.  │
+│  Browser (public/)            │        │  worker.js                 │
+│                                │  CORS  │  (Cloudflare Worker,       │
+│  index.html / css / js        │───────▶│   free tier)               │
+│  ffmpeg.wasm (loaded from CDN,│ proxy  │                            │
+│  runs the filter chain on     │  only  │  /api/proxy: relays a GET  │
+│  visitor's CPU)                │        │  to a https:// URL, adds  │
+│                                │◀───────│  permissive CORS headers. │
+│                                │ assets │  Everything else: falls   │
+│                                │        │  through to env.ASSETS    │
+│                                │        │  (serves public/ as-is).  │
 └─────────────────────────────┘        └────────────────────────────┘
 ```
 
-The proxy Function exists **only** because most podcast RSS feeds, episode
+The proxy route exists **only** because most podcast RSS feeds, episode
 CDNs, and Apple's iTunes Search API don't send
 `Access-Control-Allow-Origin`, so a browser can't `fetch()` them directly.
 Playing audio via `<audio src>` works fine cross-origin with no proxy —
@@ -60,27 +67,31 @@ CORS headers) bypass the proxy entirely.
 npm run dev
 ```
 
-This runs `wrangler pages dev .`, serving the static files and the
-`functions/api/proxy.js` Function together at `http://localhost:8788`.
+This runs `wrangler dev`, serving `public/` and the `/api/proxy` route
+together at `http://localhost:8788`.
 
-## Deploying to Cloudflare Pages
+## Deploying
+
+Connected via Cloudflare's Git integration ("Workers Builds"): pushing to
+`main` triggers `npx wrangler deploy` automatically. For a one-off manual
+deploy from your machine instead:
 
 ```bash
 npx wrangler login      # one-time
 npm run deploy
 ```
 
-Wrangler prints the public `*.pages.dev` URL. No environment variables or
-secrets are required — there's no password gate here because there's no
-server compute to protect; the proxy Function only relays bytes and is
-scoped down (see comments in `functions/api/proxy.js`) to make it a poor
-target for abuse as a general-purpose open proxy.
+Wrangler prints the public `*.workers.dev` URL (or your attached custom
+domain). No environment variables or secrets are required — there's no
+password gate here because there's no server compute to protect; the proxy
+route only relays bytes and is scoped down (see comments in `worker.js`) to
+make it a poor target for abuse as a general-purpose open proxy.
 
 ## Limitations
 
 - **File size**: ffmpeg.wasm's WebAssembly heap tops out around 2GB total
   (input + working buffers), so the practical safe ceiling is **~1.5GB**
-  per file — enforced both client-side and by the proxy Function. Typical
+  per file — enforced both client-side and by the proxy route. Typical
   1–3 hour spoken-word episodes (20–150MB) are comfortably inside this;
   very long, high-bitrate audiobooks might not be.
 - **Keep the tab open and in the foreground.** Unlike a server job, there's
@@ -120,17 +131,18 @@ resolve, because no open feed exists for them.
 ## Project layout
 
 ```
-index.html              App shell + UI
-css/style.css            Styling
-js/filters.js            ffmpeg filter-chain builder (ported from core/audio.py)
-js/converter.js           Loads ffmpeg.wasm from CDN, runs conversions
-js/rss.js                 RSS fetch (via proxy) + episode parsing
-js/spotify.js             oEmbed lookup + iTunes RSS matching (via proxy)
-js/proxy-client.js        Client helper for calling the proxy Function
-js/app.js                 UI wiring, job queue
-functions/api/proxy.js    The one server-side piece: a scoped-down CORS proxy
-_headers                  COOP/COEP headers (enables multi-threaded ffmpeg.wasm)
-wrangler.toml             Cloudflare Pages project config
+worker.js                    The one server-side piece: a scoped-down CORS proxy,
+                              plus the static-assets fallback for everything else
+wrangler.toml                 Cloudflare Worker + assets binding config
+public/index.html             App shell + UI
+public/css/style.css           Styling
+public/js/filters.js           ffmpeg filter-chain builder (ported from core/audio.py)
+public/js/converter.js          Loads ffmpeg.wasm from CDN, runs conversions
+public/js/rss.js                RSS fetch (via proxy) + episode parsing
+public/js/spotify.js            oEmbed lookup + iTunes RSS matching (via proxy)
+public/js/proxy-client.js       Client helper for calling the proxy route
+public/js/app.js                UI wiring, job queue
+public/_headers                 COOP/COEP headers (enables multi-threaded ffmpeg.wasm)
 ```
 
 ## License
