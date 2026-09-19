@@ -9,8 +9,19 @@ export function buildFilters(preset, mono, slow) {
   if (!PRESETS.includes(preset)) {
     throw new Error(`Unknown preset: ${preset}`);
   }
+
+  let tempo = null;
+  if (slow) {
+    if (slow < 0.5 || slow > 2.0) {
+      throw new Error("slow must be between 0.5 and 2.0");
+    }
+    tempo = `atempo=${slow}`;
+  }
+
+  // "none" skips the swim-clarity chain entirely, but speed is a separate,
+  // independent knob (useful even for a plain download) so it still applies.
   if (preset === "none") {
-    return "";
+    return tempo || "";
   }
 
   let eq, comp, exciter, loud;
@@ -47,12 +58,7 @@ export function buildFilters(preset, mono, slow) {
   chain.push(comp);
   if (exciter) chain.push(exciter);
   chain.push(loud);
-  if (slow) {
-    if (slow < 0.5 || slow > 2.0) {
-      throw new Error("slow must be between 0.5 and 2.0");
-    }
-    chain.push(`atempo=${slow}`);
-  }
+  if (tempo) chain.push(tempo);
 
   return chain.filter(Boolean).join(",");
 }

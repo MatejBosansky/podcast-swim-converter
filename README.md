@@ -1,7 +1,7 @@
 # Podcast Swim Converter
 
 Re-masters spoken-word audio (podcasts, lectures, audiobooks) so it stays
-intelligible on **bone-conduction headphones** (OpenSwim, Shokz, and similar)
+intelligible on **bone-conduction headphones** (Shokz OpenSwim and similar)
 while swimming — same DSP chain and reasoning as its predecessor,
 [podcast_swim_adapter](../podcast_swim_adapter), rebuilt so conversion runs
 entirely on **visitor hardware** instead of a server.
@@ -30,7 +30,9 @@ Same filter chain as the original, ported 1:1 into [`js/filters.js`](js/filters.
 - Downmixes to mono by default (a swim band has one transducer per side)
 - `strong` preset adds a harmonic exciter for very noisy open-water sessions
 - `none` preset skips all of the above — for using the page purely to fetch/
-  convert a podcast's file format with no clarity processing applied
+  convert a podcast's file format with no clarity processing applied.
+  Playback speed is independent of the preset and still applies even with
+  `none` selected.
 
 ## Architecture
 

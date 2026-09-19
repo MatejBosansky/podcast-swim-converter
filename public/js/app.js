@@ -27,19 +27,17 @@ function currentOptions() {
   const preset = presetSelect.value;
   const noProcessing = preset === "none";
   const mono = !noProcessing && monoSelect.value === "true";
-  const slowRaw = noProcessing ? "" : slowInput.value.trim();
+  const slowRaw = slowInput.value.trim();
   const slow = slowRaw ? Number(slowRaw) : null;
   const outputFormat = document.getElementById("opt-format").value;
   return { preset, mono, slow, outputFormat };
 }
 
-// "none" means literally no processing - grey out the controls that would
-// otherwise contradict that (their values are also ignored in currentOptions
-// above regardless of what's shown here).
+// "none" skips the swim-clarity chain, so grey out mono downmix (a clarity
+// decision) - but playback speed is independent and stays available even
+// for a plain download.
 presetSelect.addEventListener("change", () => {
-  const noProcessing = presetSelect.value === "none";
-  monoSelect.disabled = noProcessing;
-  slowInput.disabled = noProcessing;
+  monoSelect.disabled = presetSelect.value === "none";
 });
 
 // ---- Job queue ----------------------------------------------------------
