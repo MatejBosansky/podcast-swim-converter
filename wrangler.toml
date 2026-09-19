@@ -1,0 +1,3 @@
+name = "podcast-swim-converter"
+pages_build_output_dir = "."
+compatibility_date = "2026-09-19"

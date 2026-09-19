@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Podcast Swim Converter</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>🏊 Podcast Swim Converter</h1>
+    <p class="sub">
+      Re-masters podcasts for bone-conduction swim headphones (OpenSwim, Shokz, etc.)
+      by boosting speech clarity and evening out volume, so words stay intelligible
+      over water and cap noise.
+    </p>
+    <p class="sub-note">
+      <strong>Conversion runs entirely in your browser</strong> — your audio file
+      never leaves your device. Podcast/Spotify lookups fetch bytes through a tiny
+      proxy (needed only because most feeds don't allow direct browser access), but
+      the actual audio processing happens on your own hardware. Keep this tab open
+      and in the foreground while a job runs. Best for files up to ~1.5GB.
+    </p>
+  </header>
+
+  <section class="options card">
+    <h2>Processing options</h2>
+    <div class="options-grid">
+      <label>
+        Preset
+        <select id="opt-preset">
+          <option value="mild" selected>mild</option>
+          <option value="strong">strong</option>
+        </select>
+        <small>mild = clean boost · strong = more aggressive + harmonic exciter for noisy water</small>
+      </label>
+      <label>
+        Channels
+        <select id="opt-mono">
+          <option value="true" selected>Mono (recommended)</option>
+          <option value="false">Keep stereo</option>
+        </select>
+        <small>Mono guarantees dialogue reaches both bone-conduction transducers</small>
+      </label>
+      <label>
+        Playback speed
+        <input id="opt-slow" type="number" min="0.5" max="2.0" step="0.01" placeholder="1.0 (unchanged)">
+        <small>e.g. 0.93 to slow speech slightly, pitch preserved</small>
+      </label>
+      <label>
+        Output format
+        <select id="opt-format">
+          <option value="mp3" selected>mp3</option>
+          <option value="m4a">m4a</option>
+          <option value="opus">opus</option>
+          <option value="ogg">ogg</option>
+          <option value="wav">wav</option>
+          <option value="flac">flac</option>
+        </select>
+      </label>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="upload">Upload files</button>
+      <button class="tab-btn" data-tab="rss">Podcast RSS</button>
+      <button class="tab-btn" data-tab="spotify">Spotify</button>
+    </div>
+
+    <div class="tab-panel" id="tab-upload">
+      <p>Any audio format your browser's ffmpeg build can read: mp3, wav, m4a, flac, ogg, opus, aac, aiff.</p>
+      <input type="file" id="file-input" multiple accept="audio/*,.mp3,.wav,.m4a,.flac,.ogg,.opus,.wma,.aiff">
+    </div>
+
+    <div class="tab-panel hidden" id="tab-rss">
+      <p>Paste a podcast's public RSS feed URL to list and convert episodes — the same open mechanism every podcast app uses.</p>
+      <input type="text" id="rss-url" placeholder="https://feeds.example.com/podcast.xml">
+      <button id="rss-list-btn">List episodes</button>
+      <div id="rss-status"></div>
+      <div id="rss-episodes"></div>
+    </div>
+
+    <div class="tab-panel hidden" id="tab-spotify">
+      <p class="notice">
+        This never accesses Spotify's protected audio streams. Pasting a link looks up the
+        show's public title and searches the open iTunes Podcast directory for that show's
+        RSS feed — the same content most podcast apps use. Spotify-exclusive shows won't resolve.
+      </p>
+      <input type="text" id="spotify-url" placeholder="https://open.spotify.com/episode/... or /show/...">
+      <button id="spotify-btn">Find RSS feed</button>
+      <div id="spotify-status"></div>
+      <div id="spotify-candidates"></div>
+    </div>
+
+    <p class="tab-panel-note">
+      No YouTube support here — extracting audio from YouTube needs server-side logic
+      that can't run in a static browser app. Download the audio yourself (respecting
+      YouTube's Terms of Service) and use <strong>Upload files</strong> instead.
+    </p>
+  </section>
+
+  <section class="card">
+    <div class="jobs-header">
+      <h2>Jobs</h2>
+    </div>
+    <p class="jobs-empty" id="jobs-empty">Nothing queued yet — add a file, RSS episode, or Spotify-matched episode above.</p>
+    <table id="jobs-table" style="display:none;">
+      <thead><tr><th>Title</th><th>Status</th><th></th></tr></thead>
+      <tbody id="jobs-body"></tbody>
+    </table>
+  </section>
+
+  <footer>
+    Runs on <a href="https://pages.cloudflare.com/" target="_blank" rel="noopener">Cloudflare Pages</a>
+    with <a href="https://ffmpegwasm.netlify.app/" target="_blank" rel="noopener">ffmpeg.wasm</a>.
+    No accounts, no uploads to a server, no tracking.
+  </footer>
+</div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>

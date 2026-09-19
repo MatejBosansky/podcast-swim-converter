@@ -1,0 +1,62 @@
+// Port of podcast_swim_adapter's core/audio.py build_filters(). Keep this in
+// sync with that file if the DSP chain ever changes there.
+
+export const PRESETS = ["mild", "strong"];
+
+export function buildFilters(preset, mono, slow) {
+  if (!PRESETS.includes(preset)) {
+    throw new Error(`Unknown preset: ${preset}`);
+  }
+
+  let eq, comp, exciter, loud;
+
+  if (preset === "mild") {
+    eq = [
+      "highpass=f=100",
+      "equalizer=f=350:width_type=o:width=1.5:g=-3",
+      "equalizer=f=1800:width_type=o:width=1:g=2",
+      "equalizer=f=3200:width_type=o:width=1:g=4",
+      "equalizer=f=5500:width_type=o:width=1:g=2",
+    ];
+    comp = "acompressor=threshold=-20dB:ratio=3:attack=8:release=60:makeup=1:knee=6";
+    exciter = null;
+    loud = "loudnorm=I=-15:TP=-1.5:LRA=7";
+  } else {
+    eq = [
+      "highpass=f=120",
+      "equalizer=f=350:width_type=o:width=1.5:g=-5",
+      "equalizer=f=1800:width_type=o:width=1:g=3",
+      "equalizer=f=3200:width_type=o:width=1:g=7",
+      "equalizer=f=5500:width_type=o:width=1:g=5",
+    ];
+    comp = "acompressor=threshold=-24dB:ratio=4.5:attack=6:release=50:makeup=1:knee=6";
+    // Adds lower harmonics of high-frequency content so consonant detail
+    // survives even where the bone-conduction driver rolls off entirely.
+    exciter = "aexciter=amount=2:drive=8.5:blend=1:freq=6500:ceil=13000";
+    loud = "loudnorm=I=-13:TP=-1:LRA=5";
+  }
+
+  const chain = [];
+  if (mono) chain.push("pan=mono|c0=0.5*c0+0.5*c1");
+  chain.push(...eq);
+  chain.push(comp);
+  if (exciter) chain.push(exciter);
+  chain.push(loud);
+  if (slow) {
+    if (slow < 0.5 || slow > 2.0) {
+      throw new Error("slow must be between 0.5 and 2.0");
+    }
+    chain.push(`atempo=${slow}`);
+  }
+
+  return chain.filter(Boolean).join(",");
+}
+
+export const OUTPUT_FORMATS = {
+  mp3: { ext: "mp3", mime: "audio/mpeg", args: ["-c:a", "libmp3lame", "-q:a", "2"] },
+  m4a: { ext: "m4a", mime: "audio/mp4", args: ["-c:a", "aac", "-b:a", "192k"] },
+  opus: { ext: "opus", mime: "audio/ogg", args: ["-c:a", "libopus", "-b:a", "128k"] },
+  ogg: { ext: "ogg", mime: "audio/ogg", args: ["-c:a", "libvorbis", "-q:a", "5"] },
+  wav: { ext: "wav", mime: "audio/wav", args: ["-c:a", "pcm_s16le"] },
+  flac: { ext: "flac", mime: "audio/flac", args: ["-c:a", "flac"] },
+};
