@@ -65,6 +65,7 @@
     <div class="tabs">
       <button class="tab-btn active" data-tab="upload">Upload files</button>
       <button class="tab-btn" data-tab="rss">Podcast RSS</button>
+      <button class="tab-btn" data-tab="itunes">iTunes</button>
       <button class="tab-btn" data-tab="spotify">Spotify</button>
       <button class="tab-btn" data-tab="pocketcasts">Pocket Casts</button>
     </div>
@@ -85,6 +86,19 @@
       <button id="rss-list-btn">List episodes</button>
       <div id="rss-status"></div>
       <div id="rss-episodes"></div>
+    </div>
+
+    <div class="tab-panel hidden" id="tab-itunes">
+      <p class="notice">
+        Paste a link to a show's page on
+        <a href="https://podcasts.apple.com" target="_blank" rel="noopener">Apple Podcasts / iTunes</a>.
+        The link already contains the show's exact catalog ID, so this looks it up
+        directly — no title-matching guesswork, unlike the Spotify/Pocket Casts tabs.
+      </p>
+      <input type="text" id="itunes-url" placeholder="https://podcasts.apple.com/us/podcast/.../id1234567890">
+      <button id="itunes-btn">Find RSS feed</button>
+      <div id="itunes-status"></div>
+      <div id="itunes-candidates"></div>
     </div>
 
     <div class="tab-panel hidden" id="tab-spotify">

@@ -2,6 +2,7 @@ import { convert, preloadEngine } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
 import { resolveSpotifyToFeeds } from "./spotify.js";
 import { resolvePocketCastsToFeeds } from "./pocketcasts.js";
+import { resolveItunesToFeeds } from "./itunes-lookup.js";
 
 // ---- Tabs -----------------------------------------------------------------
 
@@ -299,6 +300,15 @@ function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, resolve, 
     }
   });
 }
+
+wireLinkResolver({
+  buttonId: "itunes-btn",
+  inputId: "itunes-url",
+  statusId: "itunes-status",
+  candidatesEl: "itunes-candidates",
+  resolve: resolveItunesToFeeds,
+  noMatchHint: "that catalog entry may not have a public RSS feed listed.",
+});
 
 wireLinkResolver({
   buttonId: "spotify-btn",

@@ -138,6 +138,11 @@ over open RSS feeds. So pasting a `pca.st` link instead reads the title
 from the public share page itself (the same `og:title` meta tag any link
 preview would use) and runs it through the same iTunes-matching step.
 
+The iTunes tab is the odd one out in a good way: since an Apple Podcasts
+URL already contains the show's exact catalog ID
+(`.../podcast/<slug>/id1234567890`), it skips title-matching entirely and
+does a direct, exact lookup against Apple's public Lookup API.
+
 ## Project layout
 
 ```
@@ -152,6 +157,7 @@ public/js/rss.js                RSS fetch (via proxy) + episode parsing
 public/js/spotify.js            oEmbed lookup + iTunes RSS matching
 public/js/pocketcasts.js        Share-page title scrape + iTunes RSS matching
 public/js/itunes.js             Shared iTunes Search step used by both of the above
+public/js/itunes-lookup.js      Direct Apple Podcasts URL -> exact RSS feed (iTunes tab)
 public/js/proxy-client.js       Client helper for calling the proxy route
 public/js/app.js                UI wiring, job queue
 public/_headers                 COOP/COEP headers (enables multi-threaded ffmpeg.wasm)
