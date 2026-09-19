@@ -1,9 +1,8 @@
 // Resolves a pasted Apple Podcasts / iTunes show link directly to its RSS
-// feed. Unlike the Spotify/Pocket Casts tabs, this needs no fuzzy title
-// matching at all: the URL itself already carries the show's exact Apple
-// ID (.../podcast/<slug>/id1234567890), so this is a single exact lookup
-// against Apple's own public Lookup API (which, like the Search API used
-// in js/itunes.js, sends no CORS headers - hence the proxy).
+// feed. This needs no fuzzy title matching at all: the URL itself already
+// carries the show's exact Apple ID (.../podcast/<slug>/id1234567890), so
+// this is a single exact lookup against Apple's own public Lookup API
+// (which sends no CORS headers - hence the proxy).
 
 import { proxyFetch } from "./proxy-client.js";
 

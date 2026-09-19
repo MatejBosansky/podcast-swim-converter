@@ -66,8 +66,6 @@
       <button class="tab-btn active" data-tab="upload">Upload files</button>
       <button class="tab-btn" data-tab="rss">Podcast RSS</button>
       <button class="tab-btn" data-tab="itunes">iTunes</button>
-      <button class="tab-btn" data-tab="spotify">Spotify</button>
-      <button class="tab-btn" data-tab="pocketcasts">Pocket Casts</button>
     </div>
 
     <div class="tab-panel" id="tab-upload">
@@ -93,36 +91,15 @@
         Paste a link to a show's page on
         <a href="https://podcasts.apple.com" target="_blank" rel="noopener">Apple Podcasts / iTunes</a>.
         The link already contains the show's exact catalog ID, so this looks it up
-        directly — no title-matching guesswork, unlike the Spotify/Pocket Casts tabs.
+        directly — no title-matching guesswork. If you only have a Spotify or Pocket
+        Casts link, search for the same show's name on
+        <a href="https://podcasts.apple.com" target="_blank" rel="noopener">podcasts.apple.com</a>
+        or in the Apple Podcasts app and paste that link here instead.
       </p>
       <input type="text" id="itunes-url" placeholder="https://podcasts.apple.com/us/podcast/.../id1234567890">
       <button id="itunes-btn">Find RSS feed</button>
       <div id="itunes-status"></div>
       <div id="itunes-candidates"></div>
-    </div>
-
-    <div class="tab-panel hidden" id="tab-spotify">
-      <p class="notice">
-        This never accesses Spotify's protected audio streams. Pasting a link looks up the
-        show's public title and searches the open iTunes Podcast directory for that show's
-        RSS feed — the same content most podcast apps use. Spotify-exclusive shows won't resolve.
-      </p>
-      <input type="text" id="spotify-url" placeholder="https://open.spotify.com/episode/... or /show/...">
-      <button id="spotify-btn">Find RSS feed</button>
-      <div id="spotify-status"></div>
-      <div id="spotify-candidates"></div>
-    </div>
-
-    <div class="tab-panel hidden" id="tab-pocketcasts">
-      <p class="notice">
-        Pocket Casts has no public metadata API, so this reads the title from the
-        public pca.st/pocketcasts.com share page and searches the open iTunes
-        Podcast directory for that show's RSS feed, same as the Spotify tab.
-      </p>
-      <input type="text" id="pocketcasts-url" placeholder="https://pca.st/podcast/... or /episode/...">
-      <button id="pocketcasts-btn">Find RSS feed</button>
-      <div id="pocketcasts-status"></div>
-      <div id="pocketcasts-candidates"></div>
     </div>
   </section>
 

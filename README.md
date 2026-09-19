@@ -55,14 +55,12 @@ not classic Pages Functions). `worker.js` is the only server-side code:
 ```
 
 The proxy route exists **only** because most podcast RSS feeds, episode
-CDNs, and Apple's iTunes Search API don't send
+CDNs, and Apple's iTunes Lookup API don't send
 `Access-Control-Allow-Origin`, so a browser can't `fetch()` them directly.
 Playing audio via `<audio src>` works fine cross-origin with no proxy —
 but re-encoding it requires the raw bytes, which needs CORS.
 
-Direct file uploads and Spotify's oEmbed metadata lookup (which does send
-CORS headers) bypass the proxy entirely. Pocket Casts links go through the
-proxy too, since pocketcasts.com's pages don't send CORS headers either.
+Direct file uploads bypass the proxy entirely.
 
 ## Running locally
 
@@ -107,8 +105,8 @@ make it a poor target for abuse as a general-purpose open proxy.
 - **Speed varies a lot by device** — a modern laptop transcodes faster than
   real-time; an old phone may be slower than real-time for long episodes.
 - **Paste-a-direct-audio-URL only works if that host allows CORS**, or if
-  proxied. RSS/Spotify/Pocket Casts flows always go through the proxy so
-  this isn't usually something you need to think about.
+  proxied. The RSS and iTunes flows always go through the proxy so this
+  isn't usually something you need to think about.
 
 ## No YouTube support
 
@@ -121,27 +119,26 @@ rebuild. If you need a YouTube episode converted: download the audio
 yourself (respecting YouTube's Terms of Service — only content you have the
 right to use) and use the **Upload files** tab.
 
-## A note on Spotify and Pocket Casts
+## Why only iTunes/Apple Podcasts links, no Spotify or Pocket Casts
 
-This tool **never** accesses Spotify's protected audio streams — doing so
-would mean circumventing DRM, which is illegal (DMCA anti-circumvention)
-regardless of intent, not just against Spotify's terms. Pasting a Spotify
-episode/show link reads the public oEmbed metadata for the title, searches
-the open iTunes Podcast directory for that show's public RSS feed, and lets
-you convert from there if a match is found. Spotify-exclusive shows won't
-resolve, because no open feed exists for them.
+Earlier versions had separate Spotify and Pocket Casts tabs, but both
+worked the same way under the hood: read the show's title from that
+platform's public metadata (Spotify's oEmbed endpoint, or Pocket Casts'
+share-page `og:title`), then fuzzy-search the open iTunes Podcast directory
+for a matching RSS feed. That title-matching step is inherently guesswork —
+it broke on episode titles with unusual separators, could return the wrong
+show, or find nothing at all — and added no real capability over pasting an
+Apple Podcasts link directly.
 
-Pocket Casts doesn't have an oEmbed-style public API (their real API needs
-an authenticated login), but Pocket Casts also isn't built around
-DRM-exclusive content the way Spotify is — it's fundamentally a directory
-over open RSS feeds. So pasting a `pca.st` link instead reads the title
-from the public share page itself (the same `og:title` meta tag any link
-preview would use) and runs it through the same iTunes-matching step.
-
-The iTunes tab is the odd one out in a good way: since an Apple Podcasts
-URL already contains the show's exact catalog ID
-(`.../podcast/<slug>/id1234567890`), it skips title-matching entirely and
-does a direct, exact lookup against Apple's public Lookup API.
+An Apple Podcasts/iTunes URL already contains the show's exact catalog ID
+(`.../podcast/<slug>/id1234567890`), so the iTunes tab skips title-matching
+entirely and does a direct, exact lookup against Apple's public Lookup API.
+If you only have a Spotify or Pocket Casts link, search for the same show's
+name on [podcasts.apple.com](https://podcasts.apple.com) or in the Apple
+Podcasts app and paste that link instead — Apple's directory covers nearly
+every publicly-distributed podcast (this tool never accesses Spotify's
+DRM-protected audio streams regardless, so Spotify-exclusive shows were
+never convertible here either way).
 
 ## Project layout
 
@@ -154,9 +151,6 @@ public/css/style.css           Styling
 public/js/filters.js           ffmpeg filter-chain builder (ported from core/audio.py)
 public/js/converter.js          Loads ffmpeg.wasm from CDN, runs conversions
 public/js/rss.js                RSS fetch (via proxy) + episode parsing
-public/js/spotify.js            oEmbed lookup + iTunes RSS matching
-public/js/pocketcasts.js        Share-page title scrape + iTunes RSS matching
-public/js/itunes.js             Shared iTunes Search step used by both of the above
 public/js/itunes-lookup.js      Direct Apple Podcasts URL -> exact RSS feed (iTunes tab)
 public/js/proxy-client.js       Client helper for calling the proxy route
 public/js/app.js                UI wiring, job queue

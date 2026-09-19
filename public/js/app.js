@@ -1,7 +1,5 @@
 import { convert, preloadEngine } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
-import { resolveSpotifyToFeeds } from "./spotify.js";
-import { resolvePocketCastsToFeeds } from "./pocketcasts.js";
 import { resolveItunesToFeeds } from "./itunes-lookup.js";
 
 // ---- Tabs -----------------------------------------------------------------
@@ -256,7 +254,7 @@ document.getElementById("rss-list-btn").addEventListener("click", () => {
   listAndRenderEpisodes(url);
 });
 
-// ---- Spotify / Pocket Casts tabs: both resolve to iTunes-matched RSS -----
+// ---- iTunes tab -------------------------------------------------------
 
 function renderCandidates(container, candidates) {
   container.innerHTML = "";
@@ -313,24 +311,6 @@ wireLinkResolver({
   candidatesEl: "itunes-candidates",
   resolve: resolveItunesToFeeds,
   noMatchHint: "that catalog entry may not have a public RSS feed listed.",
-});
-
-wireLinkResolver({
-  buttonId: "spotify-btn",
-  inputId: "spotify-url",
-  statusId: "spotify-status",
-  candidatesEl: "spotify-candidates",
-  resolve: resolveSpotifyToFeeds,
-  noMatchHint: "this may be a Spotify-exclusive show.",
-});
-
-wireLinkResolver({
-  buttonId: "pocketcasts-btn",
-  inputId: "pocketcasts-url",
-  statusId: "pocketcasts-status",
-  candidatesEl: "pocketcasts-candidates",
-  resolve: resolvePocketCastsToFeeds,
-  noMatchHint: "the show's title may not match its RSS feed's title closely enough.",
 });
 
 // ---- Warm up the wasm engine once the page is idle -------------------
