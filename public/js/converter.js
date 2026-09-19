@@ -117,10 +117,12 @@ async function runConversion(file, options, onProgress) {
   const inputName = `input${guessInputExt(file.name)}`;
   const outputName = `output.${format.ext}`;
 
+  let lastProgress = 0;
   const onEngineProgress = ({ progress }) => {
-    if (onProgress) onProgress(Math.min(1, Math.max(0, progress)));
+    lastProgress = Math.min(1, Math.max(0, progress));
+    if (onProgress) onProgress(lastProgress);
   };
-  if (onProgress) ffmpeg.on("progress", onEngineProgress);
+  ffmpeg.on("progress", onEngineProgress);
 
   try {
     await ffmpeg.writeFile(inputName, await fetchFile(file));
@@ -132,10 +134,29 @@ async function runConversion(file, options, onProgress) {
     // want audio, so drop video/attached-picture streams outright.
     const filterArgs = filters ? ["-af", filters] : [];
     await ffmpeg.exec(["-i", inputName, "-vn", ...filterArgs, ...format.args, outputName]);
+
+    // Ad-insertion CDNs (e.g. Omny, which serves traffic.omny.fm) splice ads
+    // into the stream per-request, and an occasional bad splice point makes
+    // ffmpeg's demuxer stop decoding partway through without raising an
+    // error - exec() resolves normally but the output is a truncated
+    // fragment (confirmed in practice: a ~45-minute episode came out as a
+    // few seconds). ffmpeg's own progress reporting already reveals this
+    // (progress stalls well short of 1.0), so use it to fail loudly instead
+    // of silently handing back a broken file. A `lastProgress` that never
+    // moved off 0 usually just means ffmpeg couldn't determine a duration
+    // up front, which isn't this failure mode, so that case is left alone.
+    if (lastProgress > 0 && lastProgress < 0.9) {
+      throw new Error(
+        `Conversion stopped early (reached ${Math.round(lastProgress * 100)}% of the episode's length) ` +
+        `- the source audio likely has a splice glitch, which is common with ad-inserted episodes. ` +
+        `Try converting again; the ad server may serve a clean copy next time.`
+      );
+    }
+
     const data = await ffmpeg.readFile(outputName);
     return new Blob([data.buffer], { type: format.mime });
   } finally {
-    if (onProgress) ffmpeg.off("progress", onEngineProgress);
+    ffmpeg.off("progress", onEngineProgress);
     await ffmpeg.deleteFile(inputName).catch(() => {});
     await ffmpeg.deleteFile(outputName).catch(() => {});
   }

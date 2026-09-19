@@ -228,6 +228,11 @@ async function listAndRenderEpisodes(feedUrl) {
       btn.className = "small";
       btn.textContent = "Convert";
       btn.addEventListener("click", () => {
+        // Immediate feedback at the click point - the Jobs table can be far
+        // below a long episode list, so without this a click looks like it
+        // did nothing until you scroll down.
+        btn.textContent = "Queued";
+        btn.disabled = true;
         addJob({ title: ep.title, getFile: () => fetchEpisodeAudio(ep.audioUrl) });
       });
 
