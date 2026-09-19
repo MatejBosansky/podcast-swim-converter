@@ -102,6 +102,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
 .badge-queued, .badge-downloading, .badge-processing { background: #2a3040; color: var(--warn); }
 .badge-done { background: #16332355; color: var(--ok); }
 .badge-error { background: #3a1f1f; color: var(--err); }
+/* Reserve space for the widest case ("Processing 100%") and use fixed-width
+   digits, so the badge doesn't visibly resize as the percentage changes. */
+.badge-processing { display: inline-block; min-width: 17ch; text-align: center; font-variant-numeric: tabular-nums; }
 
 .progress-track {
   width: 100%;
