@@ -294,17 +294,16 @@ if ("requestIdleCallback" in window) {
 
 fetch("/api/version")
   .then((res) => res.json())
-  .then(({ commit, commitUrl, branch }) => {
+  .then(({ deployedAt, versionId }) => {
     const el = document.getElementById("version-info");
-    if (!el || !commit) return;
-    el.textContent = " · build ";
-    const link = document.createElement("a");
-    link.href = commitUrl;
-    link.target = "_blank";
-    link.rel = "noopener";
-    link.textContent = commit + (branch ? ` (${branch})` : "");
-    el.appendChild(link);
+    if (!el || !deployedAt) return;
+    const formatted = new Date(deployedAt).toLocaleString(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    });
+    el.textContent = ` · updated ${formatted}`;
+    if (versionId) el.title = `Version ${versionId}`;
   })
   .catch(() => {
-    // No version info available (e.g. local dev without Git-integration env vars) - not worth surfacing.
+    // No version info available (e.g. local dev, where this binding isn't emulated) - not worth surfacing.
   });

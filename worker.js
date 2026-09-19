@@ -123,22 +123,19 @@ async function handleProxy(request) {
   return new Response(body, { status: 200, headers });
 }
 
-// Lets the site show which deployment is currently live (see public/js/app.js),
-// so a visitor - or a developer testing after a push - can tell whether
-// they're looking at a stale cached copy. CF_PAGES_COMMIT_SHA/BRANCH are
-// compatibility bindings Cloudflare populates for Git-connected deployments.
-const GITHUB_REPO = "MatejBosansky/podcast-swim-converter";
-
+// Lets the site show when it was last deployed (see public/js/app.js), so a
+// visitor - or a developer testing after a push - can tell whether they're
+// looking at a stale cached copy. CF_VERSION_METADATA is Cloudflare's own
+// binding for exactly this (must be declared in wrangler.toml's
+// [version_metadata] block); unlike the CF_PAGES_COMMIT_SHA/BRANCH
+// compatibility vars, which turned out NOT to be populated for this
+// Git-connected Workers-with-assets project type, this one actually is.
 function handleVersion(env) {
-  const sha = env.CF_PAGES_COMMIT_SHA || "";
-  // Local `wrangler dev` emulates this as a null (all-zero) SHA - treat that
-  // as "no real commit" rather than linking to a bogus GitHub URL.
-  const isRealSha = /^[0-9a-f]{40}$/i.test(sha) && !/^0+$/.test(sha);
+  const meta = env.CF_VERSION_METADATA;
   return new Response(
     JSON.stringify({
-      commit: isRealSha ? sha.slice(0, 7) : null,
-      commitUrl: isRealSha ? `https://github.com/${GITHUB_REPO}/commit/${sha}` : null,
-      branch: env.CF_PAGES_BRANCH || null,
+      deployedAt: meta?.timestamp || null,
+      versionId: meta?.id ? meta.id.slice(0, 8) : null,
     }),
     { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
   );
