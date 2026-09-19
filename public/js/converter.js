@@ -20,12 +20,12 @@ const CDN_BASE = "https://cdn.jsdelivr.net/npm";
 // needs headroom below that).
 export const MAX_INPUT_BYTES = 1.5 * 1024 * 1024 * 1024;
 
-// Multi-threaded ffmpeg.wasm (core-mt) has a known category of production
-// deadlocks (confirmed on real podcast audio during testing: exec() never
-// resolved, zero log output, on a file well under a minute long). There's no
-// fix on our side for that - it's a bug in ffmpeg.wasm's threaded build -
-// so instead: watch for it, kill the stuck engine, and retry once on the
-// single-threaded core, which doesn't share that failure mode.
+// Safety net for conversions that stall for any reason (the specific cause
+// found during testing - ffmpeg treating embedded cover art as a video
+// stream - is fixed directly via -vn below, but this stays as defense in
+// depth against whatever unknown failure mode shows up next). On timeout:
+// kill the stuck engine and retry once on the single-threaded core, in case
+// the stall is specific to the multi-threaded build.
 // Floor covers small/stuck files fast; the per-MB allowance keeps genuinely
 // long, slow (e.g. old-phone) conversions from being killed prematurely.
 const WATCHDOG_FLOOR_MS = 2 * 60 * 1000;
@@ -124,7 +124,13 @@ async function runConversion(file, options, onProgress) {
 
   try {
     await ffmpeg.writeFile(inputName, await fetchFile(file));
-    await ffmpeg.exec(["-i", inputName, "-af", filters, ...format.args, outputName]);
+    // -vn: many podcast episodes carry embedded cover art as an "attached
+    // picture" stream. Without this, ffmpeg treats that image as video and
+    // tries to re-encode it (seen in practice: a 2995x2995 JPEG re-encoded
+    // to PNG at a degenerate frame rate), which is what actually caused the
+    // "hangs" traced during testing - not a threading issue. We only ever
+    // want audio, so drop video/attached-picture streams outright.
+    await ffmpeg.exec(["-i", inputName, "-vn", "-af", filters, ...format.args, outputName]);
     const data = await ffmpeg.readFile(outputName);
     return new Blob([data.buffer], { type: format.mime });
   } finally {
