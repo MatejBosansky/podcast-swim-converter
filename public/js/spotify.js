@@ -4,10 +4,10 @@
 // oEmbed metadata for the title, then search the open iTunes Podcast
 // directory for that show's public RSS feed and reuse the RSS path.
 //
-// Spotify's oEmbed endpoint sends CORS headers (fetched directly). Apple's
-// iTunes Search API does not, so that call goes through our proxy Function.
+// Spotify's oEmbed endpoint sends CORS headers, so it's fetched directly
+// (no proxy needed for this one call).
 
-import { proxyFetch } from "./proxy-client.js";
+import { searchItunesForShow } from "./itunes.js";
 
 export async function resolveSpotifyToFeeds(spotifyUrl) {
   const oembedRes = await fetch(
@@ -19,29 +19,6 @@ export async function resolveSpotifyToFeeds(spotifyUrl) {
   const data = await oembedRes.json();
   const title = data.title || "";
 
-  // Spotify episode titles often look like "Episode Name" only; strip
-  // common separators to improve the show-name search.
-  const searchTerm = title.split(/[|–—-]/)[0].trim() || title;
-
-  const searchParams = new URLSearchParams({
-    term: searchTerm,
-    media: "podcast",
-    entity: "podcast",
-    limit: "5",
-  });
-  const itunesUrl = `https://itunes.apple.com/search?${searchParams}`;
-
-  const searchRes = await proxyFetch(itunesUrl);
-  const results = (await searchRes.json()).results || [];
-
-  const candidates = results
-    .filter((r) => r.feedUrl)
-    .map((r) => ({
-      showName: r.collectionName,
-      artist: r.artistName,
-      feedUrl: r.feedUrl,
-      artwork: r.artworkUrl100,
-    }));
-
-  return { spotifyTitle: title, searchTerm, candidates };
+  const { searchTerm, candidates } = await searchItunesForShow(title);
+  return { title, searchTerm, candidates };
 }

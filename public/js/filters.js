@@ -1,11 +1,16 @@
 // Port of podcast_swim_adapter's core/audio.py build_filters(). Keep this in
 // sync with that file if the DSP chain ever changes there.
 
-export const PRESETS = ["mild", "strong"];
+export const PRESETS = ["none", "mild", "strong"];
 
+// "none" is for using this purely as a downloader (fetch + re-container to
+// the chosen output format, no swim-clarity processing at all).
 export function buildFilters(preset, mono, slow) {
   if (!PRESETS.includes(preset)) {
     throw new Error(`Unknown preset: ${preset}`);
+  }
+  if (preset === "none") {
+    return "";
   }
 
   let eq, comp, exciter, loud;

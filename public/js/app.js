@@ -1,6 +1,7 @@
 import { convert, preloadEngine } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
 import { resolveSpotifyToFeeds } from "./spotify.js";
+import { resolvePocketCastsToFeeds } from "./pocketcasts.js";
 
 // ---- Tabs -----------------------------------------------------------------
 
@@ -19,14 +20,28 @@ function switchToTab(name) {
 
 // ---- Options ----------------------------------------------------------
 
+const presetSelect = document.getElementById("opt-preset");
+const monoSelect = document.getElementById("opt-mono");
+const slowInput = document.getElementById("opt-slow");
+
 function currentOptions() {
-  const preset = document.getElementById("opt-preset").value;
-  const mono = document.getElementById("opt-mono").value === "true";
-  const slowRaw = document.getElementById("opt-slow").value.trim();
+  const preset = presetSelect.value;
+  const noProcessing = preset === "none";
+  const mono = !noProcessing && monoSelect.value === "true";
+  const slowRaw = noProcessing ? "" : slowInput.value.trim();
   const slow = slowRaw ? Number(slowRaw) : null;
   const outputFormat = document.getElementById("opt-format").value;
   return { preset, mono, slow, outputFormat };
 }
+
+// "none" means literally no processing - grey out the controls that would
+// otherwise contradict that (their values are also ignored in currentOptions
+// above regardless of what's shown here).
+presetSelect.addEventListener("change", () => {
+  const noProcessing = presetSelect.value === "none";
+  monoSelect.disabled = noProcessing;
+  slowInput.disabled = noProcessing;
+});
 
 // ---- Job queue ----------------------------------------------------------
 
@@ -235,51 +250,72 @@ document.getElementById("rss-list-btn").addEventListener("click", () => {
   listAndRenderEpisodes(url);
 });
 
-// ---- Spotify tab ------------------------------------------------------
+// ---- Spotify / Pocket Casts tabs: both resolve to iTunes-matched RSS -----
 
-const spotifyStatus = document.getElementById("spotify-status");
-const spotifyCandidatesEl = document.getElementById("spotify-candidates");
+function renderCandidates(container, candidates) {
+  container.innerHTML = "";
+  for (const candidate of candidates) {
+    const row = document.createElement("div");
+    row.className = "candidate-row";
 
-document.getElementById("spotify-btn").addEventListener("click", async () => {
-  const url = document.getElementById("spotify-url").value.trim();
-  if (!url) return;
+    const label = document.createElement("span");
+    label.textContent = `${candidate.showName} — ${candidate.artist}`;
 
-  setStatus(spotifyStatus, "Looking up show…");
-  spotifyCandidatesEl.innerHTML = "";
-  try {
-    const { spotifyTitle, candidates } = await resolveSpotifyToFeeds(url);
-    if (candidates.length === 0) {
-      setStatus(
-        spotifyStatus,
-        `Found "${spotifyTitle}" but no open RSS feed matched — this may be a Spotify-exclusive show.`,
-        "error"
-      );
-      return;
-    }
-    setStatus(spotifyStatus, `Matches for "${spotifyTitle}":`);
-    for (const candidate of candidates) {
-      const row = document.createElement("div");
-      row.className = "candidate-row";
+    const btn = document.createElement("button");
+    btn.className = "small";
+    btn.textContent = "Browse episodes";
+    btn.addEventListener("click", () => {
+      document.getElementById("rss-url").value = candidate.feedUrl;
+      switchToTab("rss");
+      listAndRenderEpisodes(candidate.feedUrl);
+    });
 
-      const label = document.createElement("span");
-      label.textContent = `${candidate.showName} — ${candidate.artist}`;
-
-      const btn = document.createElement("button");
-      btn.className = "small";
-      btn.textContent = "Browse episodes";
-      btn.addEventListener("click", () => {
-        document.getElementById("rss-url").value = candidate.feedUrl;
-        switchToTab("rss");
-        listAndRenderEpisodes(candidate.feedUrl);
-      });
-
-      row.appendChild(label);
-      row.appendChild(btn);
-      spotifyCandidatesEl.appendChild(row);
-    }
-  } catch (err) {
-    setStatus(spotifyStatus, err.message || String(err), "error");
+    row.appendChild(label);
+    row.appendChild(btn);
+    container.appendChild(row);
   }
+}
+
+function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, resolve, noMatchHint }) {
+  const statusEl = document.getElementById(statusId);
+  const candidatesContainer = document.getElementById(candidatesEl);
+
+  document.getElementById(buttonId).addEventListener("click", async () => {
+    const url = document.getElementById(inputId).value.trim();
+    if (!url) return;
+
+    setStatus(statusEl, "Looking up show…");
+    candidatesContainer.innerHTML = "";
+    try {
+      const { title, candidates } = await resolve(url);
+      if (candidates.length === 0) {
+        setStatus(statusEl, `Found "${title}" but no open RSS feed matched — ${noMatchHint}`, "error");
+        return;
+      }
+      setStatus(statusEl, `Matches for "${title}":`);
+      renderCandidates(candidatesContainer, candidates);
+    } catch (err) {
+      setStatus(statusEl, err.message || String(err), "error");
+    }
+  });
+}
+
+wireLinkResolver({
+  buttonId: "spotify-btn",
+  inputId: "spotify-url",
+  statusId: "spotify-status",
+  candidatesEl: "spotify-candidates",
+  resolve: resolveSpotifyToFeeds,
+  noMatchHint: "this may be a Spotify-exclusive show.",
+});
+
+wireLinkResolver({
+  buttonId: "pocketcasts-btn",
+  inputId: "pocketcasts-url",
+  statusId: "pocketcasts-status",
+  candidatesEl: "pocketcasts-candidates",
+  resolve: resolvePocketCastsToFeeds,
+  noMatchHint: "the show's title may not match its RSS feed's title closely enough.",
 });
 
 // ---- Warm up the wasm engine once the page is idle -------------------
@@ -301,7 +337,7 @@ fetch("/api/version")
       dateStyle: "medium",
       timeStyle: "short",
     });
-    el.textContent = ` · updated ${formatted}`;
+    el.textContent = `Updated ${formatted}`;
     if (versionId) el.title = `Version ${versionId}`;
   })
   .catch(() => {

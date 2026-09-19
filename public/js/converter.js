@@ -130,7 +130,8 @@ async function runConversion(file, options, onProgress) {
     // to PNG at a degenerate frame rate), which is what actually caused the
     // "hangs" traced during testing - not a threading issue. We only ever
     // want audio, so drop video/attached-picture streams outright.
-    await ffmpeg.exec(["-i", inputName, "-vn", "-af", filters, ...format.args, outputName]);
+    const filterArgs = filters ? ["-af", filters] : [];
+    await ffmpeg.exec(["-i", inputName, "-vn", ...filterArgs, ...format.args, outputName]);
     const data = await ffmpeg.readFile(outputName);
     return new Blob([data.buffer], { type: format.mime });
   } finally {

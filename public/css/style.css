@@ -77,7 +77,7 @@ button:disabled { background: var(--border); color: var(--muted); cursor: not-al
 button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
 button.small { padding: 5px 10px; font-size: 12px; margin: 0; }
 
-.tabs { display: flex; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
+.tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; border-bottom: 1px solid var(--border); }
 .tab-btn {
   background: none; color: var(--muted); border: none; border-radius: 0;
   padding: 8px 14px; margin: 0; font-weight: 500;

@@ -29,6 +29,8 @@ Same filter chain as the original, ported 1:1 into [`js/filters.js`](js/filters.
 - Normalizes loudness
 - Downmixes to mono by default (a swim band has one transducer per side)
 - `strong` preset adds a harmonic exciter for very noisy open-water sessions
+- `none` preset skips all of the above — for using the page purely to fetch/
+  convert a podcast's file format with no clarity processing applied
 
 ## Architecture
 
@@ -59,7 +61,8 @@ Playing audio via `<audio src>` works fine cross-origin with no proxy —
 but re-encoding it requires the raw bytes, which needs CORS.
 
 Direct file uploads and Spotify's oEmbed metadata lookup (which does send
-CORS headers) bypass the proxy entirely.
+CORS headers) bypass the proxy entirely. Pocket Casts links go through the
+proxy too, since pocketcasts.com's pages don't send CORS headers either.
 
 ## Running locally
 
@@ -104,8 +107,8 @@ make it a poor target for abuse as a general-purpose open proxy.
 - **Speed varies a lot by device** — a modern laptop transcodes faster than
   real-time; an old phone may be slower than real-time for long episodes.
 - **Paste-a-direct-audio-URL only works if that host allows CORS**, or if
-  proxied. RSS/Spotify flows always go through the proxy so this isn't
-  usually something you need to think about.
+  proxied. RSS/Spotify/Pocket Casts flows always go through the proxy so
+  this isn't usually something you need to think about.
 
 ## No YouTube support
 
@@ -118,7 +121,7 @@ rebuild. If you need a YouTube episode converted: download the audio
 yourself (respecting YouTube's Terms of Service — only content you have the
 right to use) and use the **Upload files** tab.
 
-## A note on Spotify
+## A note on Spotify and Pocket Casts
 
 This tool **never** accesses Spotify's protected audio streams — doing so
 would mean circumventing DRM, which is illegal (DMCA anti-circumvention)
@@ -127,6 +130,13 @@ episode/show link reads the public oEmbed metadata for the title, searches
 the open iTunes Podcast directory for that show's public RSS feed, and lets
 you convert from there if a match is found. Spotify-exclusive shows won't
 resolve, because no open feed exists for them.
+
+Pocket Casts doesn't have an oEmbed-style public API (their real API needs
+an authenticated login), but Pocket Casts also isn't built around
+DRM-exclusive content the way Spotify is — it's fundamentally a directory
+over open RSS feeds. So pasting a `pca.st` link instead reads the title
+from the public share page itself (the same `og:title` meta tag any link
+preview would use) and runs it through the same iTunes-matching step.
 
 ## Project layout
 
@@ -139,7 +149,9 @@ public/css/style.css           Styling
 public/js/filters.js           ffmpeg filter-chain builder (ported from core/audio.py)
 public/js/converter.js          Loads ffmpeg.wasm from CDN, runs conversions
 public/js/rss.js                RSS fetch (via proxy) + episode parsing
-public/js/spotify.js            oEmbed lookup + iTunes RSS matching (via proxy)
+public/js/spotify.js            oEmbed lookup + iTunes RSS matching
+public/js/pocketcasts.js        Share-page title scrape + iTunes RSS matching
+public/js/itunes.js             Shared iTunes Search step used by both of the above
 public/js/proxy-client.js       Client helper for calling the proxy route
 public/js/app.js                UI wiring, job queue
 public/_headers                 COOP/COEP headers (enables multi-threaded ffmpeg.wasm)
