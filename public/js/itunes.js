@@ -5,13 +5,30 @@
 
 import { proxyFetch } from "./proxy-client.js";
 
-export async function searchItunesForShow(title) {
-  // Episode titles often look like "Episode Name | Show Name" or similar;
-  // strip common separators to improve the show-name search.
-  const searchTerm = title.split(/[|–—-]/)[0].trim() || title;
+// Episode titles are often "Show Name: Episode Title", "Show Name 405:
+// Episode Title", "Episode Title | Show Name", etc. Try progressively
+// looser terms until one actually returns a match, instead of committing to
+// one guess (confirmed bug: "Klik 405: Prečo..." has no |/dash separator at
+// all, so without splitting on ":" too, the whole sentence got searched
+// verbatim and matched nothing).
+function candidateSearchTerms(title) {
+  const primary = title.split(/[|:–—-]/)[0].trim() || title;
+  const terms = [primary];
 
+  // "Show Name 405" -> also try "Show Name" (strips a trailing episode
+  // number some shows put before the colon).
+  const withoutTrailingNumber = primary.replace(/\s+\d+$/, "").trim();
+  if (withoutTrailingNumber && withoutTrailingNumber !== primary) {
+    terms.push(withoutTrailingNumber);
+  }
+
+  if (primary !== title) terms.push(title);
+  return terms;
+}
+
+async function searchOnce(term) {
   const searchParams = new URLSearchParams({
-    term: searchTerm,
+    term,
     media: "podcast",
     entity: "podcast",
     limit: "5",
@@ -21,7 +38,7 @@ export async function searchItunesForShow(title) {
   const searchRes = await proxyFetch(itunesUrl);
   const results = (await searchRes.json()).results || [];
 
-  const candidates = results
+  return results
     .filter((r) => r.feedUrl)
     .map((r) => ({
       showName: r.collectionName,
@@ -29,6 +46,15 @@ export async function searchItunesForShow(title) {
       feedUrl: r.feedUrl,
       artwork: r.artworkUrl100,
     }));
+}
 
-  return { searchTerm, candidates };
+export async function searchItunesForShow(title) {
+  const terms = candidateSearchTerms(title);
+  for (const searchTerm of terms) {
+    const candidates = await searchOnce(searchTerm);
+    if (candidates.length > 0) {
+      return { searchTerm, candidates };
+    }
+  }
+  return { searchTerm: terms[0], candidates: [] };
 }
