@@ -114,10 +114,34 @@ async function handleProxy(request) {
   headers.set("Content-Type", upstream.headers.get("content-type") || "application/octet-stream");
   headers.set("Access-Control-Allow-Origin", "*");
   headers.set("Cross-Origin-Resource-Policy", "cross-origin");
-  headers.set("Cache-Control", "public, max-age=300");
+  // Podcast ad-insertion CDNs can serve different bytes on every request for
+  // the same URL (dynamic ad stitching) - caching would risk handing a
+  // visitor stale or truncated audio, so this is deliberately uncached.
+  headers.set("Cache-Control", "no-store");
 
   const body = upstream.body ? limitStream(upstream.body, MAX_BYTES) : null;
   return new Response(body, { status: 200, headers });
+}
+
+// Lets the site show which deployment is currently live (see public/js/app.js),
+// so a visitor - or a developer testing after a push - can tell whether
+// they're looking at a stale cached copy. CF_PAGES_COMMIT_SHA/BRANCH are
+// compatibility bindings Cloudflare populates for Git-connected deployments.
+const GITHUB_REPO = "MatejBosansky/podcast-swim-converter";
+
+function handleVersion(env) {
+  const sha = env.CF_PAGES_COMMIT_SHA || "";
+  // Local `wrangler dev` emulates this as a null (all-zero) SHA - treat that
+  // as "no real commit" rather than linking to a bogus GitHub URL.
+  const isRealSha = /^[0-9a-f]{40}$/i.test(sha) && !/^0+$/.test(sha);
+  return new Response(
+    JSON.stringify({
+      commit: isRealSha ? sha.slice(0, 7) : null,
+      commitUrl: isRealSha ? `https://github.com/${GITHUB_REPO}/commit/${sha}` : null,
+      branch: env.CF_PAGES_BRANCH || null,
+    }),
+    { headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } }
+  );
 }
 
 export default {
@@ -127,6 +151,10 @@ export default {
     if (url.pathname === "/api/proxy") {
       if (request.method === "GET") return handleProxy(request);
       return jsonError("Method not allowed.", 405);
+    }
+
+    if (url.pathname === "/api/version") {
+      return handleVersion(env);
     }
 
     return env.ASSETS.fetch(request);

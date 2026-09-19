@@ -289,3 +289,22 @@ if ("requestIdleCallback" in window) {
 } else {
   setTimeout(() => preloadEngine(), 1000);
 }
+
+// ---- Version indicator (so it's obvious whether you're on a stale copy) --
+
+fetch("/api/version")
+  .then((res) => res.json())
+  .then(({ commit, commitUrl, branch }) => {
+    const el = document.getElementById("version-info");
+    if (!el || !commit) return;
+    el.textContent = " · build ";
+    const link = document.createElement("a");
+    link.href = commitUrl;
+    link.target = "_blank";
+    link.rel = "noopener";
+    link.textContent = commit + (branch ? ` (${branch})` : "");
+    el.appendChild(link);
+  })
+  .catch(() => {
+    // No version info available (e.g. local dev without Git-integration env vars) - not worth surfacing.
+  });
