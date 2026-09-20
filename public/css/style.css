@@ -129,5 +129,9 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
 .episode-row span, .candidate-row span { font-size: 13px; }
 .episode-row .meta, .candidate-row .meta { color: var(--muted); font-size: 12px; }
 
+.candidate-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.candidate-left span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.candidate-row .art { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex-shrink: 0; }
+
 footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 12px; line-height: 1.6; }
 footer a { color: var(--accent); }

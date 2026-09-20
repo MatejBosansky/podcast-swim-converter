@@ -153,7 +153,7 @@ public/css/style.css           Styling
 public/js/filters.js           ffmpeg filter-chain builder (ported from core/audio.py)
 public/js/converter.js          Loads ffmpeg.wasm from CDN, runs conversions
 public/js/rss.js                RSS fetch (via proxy) + episode parsing
-public/js/itunes-lookup.js      Direct Apple Podcasts URL -> exact RSS feed (iTunes tab)
+public/js/itunes-lookup.js      Apple Podcasts URL (exact) or name search -> RSS feed (iTunes tab)
 public/js/proxy-client.js       Client helper for calling the proxy route
 public/js/app.js                UI wiring, job queue
 public/_headers                 COOP/COEP headers (enables multi-threaded ffmpeg.wasm)

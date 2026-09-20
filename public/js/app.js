@@ -1,6 +1,6 @@
 import { convert, preloadEngine } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
-import { resolveItunesToFeeds } from "./itunes-lookup.js";
+import { resolveItunesInput, looksLikeUrl } from "./itunes-lookup.js";
 
 // ---- Tabs -----------------------------------------------------------------
 
@@ -260,8 +260,26 @@ function renderCandidates(container, candidates) {
     const row = document.createElement("div");
     row.className = "candidate-row";
 
+    const left = document.createElement("div");
+    left.className = "candidate-left";
+
+    if (candidate.artwork) {
+      const art = document.createElement("img");
+      art.className = "art";
+      // The page's COEP: require-corp header (needed for multi-threaded
+      // ffmpeg.wasm) blocks cross-origin images unless they opt in via
+      // CORP or a successful CORS fetch - Apple's artwork CDN sends
+      // Access-Control-Allow-Origin but no CORP header, so this needs
+      // an explicit CORS-mode request to satisfy COEP.
+      art.crossOrigin = "anonymous";
+      art.src = candidate.artwork;
+      art.alt = "";
+      left.appendChild(art);
+    }
+
     const label = document.createElement("span");
     label.textContent = `${candidate.showName} — ${candidate.artist}`;
+    left.appendChild(label);
 
     const btn = document.createElement("button");
     btn.className = "small";
@@ -272,26 +290,27 @@ function renderCandidates(container, candidates) {
       listAndRenderEpisodes(candidate.feedUrl);
     });
 
-    row.appendChild(label);
+    row.appendChild(left);
     row.appendChild(btn);
     container.appendChild(row);
   }
 }
 
+// Returns the resolve function itself so callers besides the button (e.g. a
+// live-search debounce on the input) can trigger the same lookup-or-search
+// flow and get the same status/candidate rendering.
 function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, resolve, noMatchHint }) {
   const statusEl = document.getElementById(statusId);
   const candidatesContainer = document.getElementById(candidatesEl);
 
-  document.getElementById(buttonId).addEventListener("click", async () => {
-    const url = document.getElementById(inputId).value.trim();
-    if (!url) return;
-
+  async function runResolve(value) {
     setStatus(statusEl, "Looking up show…");
     candidatesContainer.innerHTML = "";
     try {
-      const { title, candidates } = await resolve(url);
+      const { title, candidates } = await resolve(value);
       if (candidates.length === 0) {
-        setStatus(statusEl, `Found "${title}" but no open RSS feed matched — ${noMatchHint}`, "error");
+        const hint = typeof noMatchHint === "function" ? noMatchHint(value) : noMatchHint;
+        setStatus(statusEl, `No matches for "${title}" — ${hint}`, "error");
         return;
       }
       setStatus(statusEl, `Matches for "${title}":`);
@@ -299,16 +318,54 @@ function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, resolve, 
     } catch (err) {
       setStatus(statusEl, err.message || String(err), "error");
     }
+  }
+
+  document.getElementById(buttonId).addEventListener("click", () => {
+    const value = document.getElementById(inputId).value.trim();
+    if (value) runResolve(value);
   });
+
+  return runResolve;
 }
 
-wireLinkResolver({
+const runItunesResolve = wireLinkResolver({
   buttonId: "itunes-btn",
   inputId: "itunes-url",
   statusId: "itunes-status",
   candidatesEl: "itunes-candidates",
-  resolve: resolveItunesToFeeds,
-  noMatchHint: "that catalog entry may not have a public RSS feed listed.",
+  resolve: resolveItunesInput,
+  noMatchHint: (value) =>
+    looksLikeUrl(value)
+      ? "that catalog entry may not have a public RSS feed listed."
+      : "try a different search term.",
+});
+
+// The smart input: a plain show name live-searches (debounced) as you type,
+// while a pasted URL waits for the explicit button/Enter - live-searching
+// on every keystroke of a URL would just be a string that can't match
+// anything until it's complete anyway.
+const itunesInput = document.getElementById("itunes-url");
+const itunesStatusEl = document.getElementById("itunes-status");
+const itunesCandidatesEl = document.getElementById("itunes-candidates");
+let itunesSearchTimer = null;
+
+itunesInput.addEventListener("input", () => {
+  const value = itunesInput.value.trim();
+  clearTimeout(itunesSearchTimer);
+  if (looksLikeUrl(value) || value.length < 2) {
+    setStatus(itunesStatusEl, "");
+    itunesCandidatesEl.innerHTML = "";
+    return;
+  }
+  itunesSearchTimer = setTimeout(() => runItunesResolve(value), 350);
+});
+
+itunesInput.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  clearTimeout(itunesSearchTimer);
+  const value = itunesInput.value.trim();
+  if (value) runItunesResolve(value);
 });
 
 // ---- Warm up the wasm engine once the page is idle -------------------
