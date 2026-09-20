@@ -5,6 +5,18 @@
 
 import { proxyUrl, proxyFetch } from "./proxy-client.js";
 
+// <itunes:duration> (the de-facto standard almost every podcast feed
+// includes) comes as either plain seconds ("2725") or a clock format
+// ("45:25" or "1:15:30").
+function parseDurationSeconds(raw) {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (/^\d+$/.test(trimmed)) return Number(trimmed);
+  const parts = trimmed.split(":").map(Number);
+  if (parts.length < 2 || parts.length > 3 || parts.some(Number.isNaN)) return null;
+  return parts.reduce((acc, part) => acc * 60 + part, 0);
+}
+
 export async function listRssEpisodes(feedUrl, limit = 25) {
   const res = await proxyFetch(feedUrl);
   const text = await res.text();
@@ -22,7 +34,9 @@ export async function listRssEpisodes(feedUrl, limit = 25) {
     const enclosure = item.querySelector("enclosure");
     const audioUrl = enclosure?.getAttribute("url");
     if (!audioUrl) continue;
-    episodes.push({ title, pubDate, audioUrl });
+    const durationRaw = item.getElementsByTagName("itunes:duration")[0]?.textContent;
+    const durationSeconds = parseDurationSeconds(durationRaw);
+    episodes.push({ title, pubDate, audioUrl, durationSeconds });
   }
 
   if (episodes.length === 0) {

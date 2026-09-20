@@ -203,6 +203,28 @@ function setStatus(el, message, kind = "muted") {
   el.appendChild(p);
 }
 
+// RSS pubDate is RFC 822 and always ends in a timezone (a numeric offset
+// like "+0000"/"-0500", or a named zone like "GMT") - drop it, since the
+// listener only cares about the calendar date/time shown, not its offset.
+function stripTzOffset(pubDate) {
+  return pubDate.replace(/\s+(?:[+-]\d{4}|[A-Z]{2,5})$/, "");
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.round((seconds % 3600) / 60);
+  return hours > 0 ? `${hours}h ${minutes}m` : `${minutes} min`;
+}
+
+function formatEpisodeMeta(ep) {
+  const parts = [];
+  if (ep.pubDate) parts.push(stripTzOffset(ep.pubDate));
+  const duration = formatDuration(ep.durationSeconds);
+  if (duration) parts.push(duration);
+  return parts.join(" · ");
+}
+
 async function listAndRenderEpisodes(feedUrl) {
   setStatus(rssStatus, "Loading feed…");
   rssEpisodesEl.innerHTML = "";
@@ -218,7 +240,7 @@ async function listAndRenderEpisodes(feedUrl) {
 
       const meta = document.createElement("span");
       meta.className = "meta";
-      meta.textContent = ep.pubDate || "";
+      meta.textContent = formatEpisodeMeta(ep);
 
       const btn = document.createElement("button");
       btn.className = "small";
