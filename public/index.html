@@ -67,12 +67,25 @@
 
   <section class="card">
     <div class="tabs">
-      <button class="tab-btn active" data-tab="upload">Upload files</button>
+      <button class="tab-btn active" data-tab="itunes">Apple Podcasts</button>
+      <button class="tab-btn" data-tab="upload">Upload files</button>
       <button class="tab-btn" data-tab="rss">Podcast RSS</button>
-      <button class="tab-btn" data-tab="itunes">iTunes</button>
     </div>
 
-    <div class="tab-panel" id="tab-upload">
+    <div class="tab-panel" id="tab-itunes">
+      <p class="notice">
+        Type a podcast's name to search
+        <a href="https://podcasts.apple.com" target="_blank" rel="noopener">Apple Podcasts / iTunes</a>'s
+        directory as you type, or paste a link to its show page for an exact
+        match by catalog ID.
+      </p>
+      <input type="text" id="itunes-url" placeholder="Podcast name, or an Apple Podcasts link">
+      <button id="itunes-btn">Find RSS feed</button>
+      <div id="itunes-status"></div>
+      <div id="itunes-candidates"></div>
+    </div>
+
+    <div class="tab-panel hidden" id="tab-upload">
       <p>Any audio format your browser's ffmpeg build can read: mp3, wav, m4a, flac, ogg, opus, aac, aiff.</p>
       <input type="file" id="file-input" multiple>
       <p>
@@ -88,19 +101,6 @@
       <button id="rss-list-btn">List episodes</button>
       <div id="rss-status"></div>
       <div id="rss-episodes"></div>
-    </div>
-
-    <div class="tab-panel hidden" id="tab-itunes">
-      <p class="notice">
-        Type a podcast's name to search
-        <a href="https://podcasts.apple.com" target="_blank" rel="noopener">Apple Podcasts / iTunes</a>'s
-        directory as you type, or paste a link to its show page for an exact
-        match by catalog ID.
-      </p>
-      <input type="text" id="itunes-url" placeholder="Podcast name, or an Apple Podcasts link">
-      <button id="itunes-btn">Find RSS feed</button>
-      <div id="itunes-status"></div>
-      <div id="itunes-candidates"></div>
     </div>
   </section>
 
