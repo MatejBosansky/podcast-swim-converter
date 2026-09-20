@@ -13,10 +13,6 @@ for (const btn of document.querySelectorAll(".tab-btn")) {
   });
 }
 
-function switchToTab(name) {
-  document.querySelector(`.tab-btn[data-tab="${name}"]`)?.click();
-}
-
 // ---- Options ----------------------------------------------------------
 
 const presetSelect = document.getElementById("opt-preset");
@@ -225,12 +221,12 @@ function formatEpisodeMeta(ep) {
   return parts.join(" · ");
 }
 
-async function listAndRenderEpisodes(feedUrl) {
-  setStatus(rssStatus, "Loading feed…");
-  rssEpisodesEl.innerHTML = "";
+async function listAndRenderEpisodes(feedUrl, { statusEl, episodesEl }) {
+  setStatus(statusEl, "Loading feed…");
+  episodesEl.innerHTML = "";
   try {
     const episodes = await listRssEpisodes(feedUrl);
-    setStatus(rssStatus, `${episodes.length} episode(s) found.`);
+    setStatus(statusEl, `${episodes.length} episode(s) found.`);
     for (const ep of episodes) {
       const row = document.createElement("div");
       row.className = "episode-row";
@@ -261,20 +257,24 @@ async function listAndRenderEpisodes(feedUrl) {
 
       row.appendChild(left);
       row.appendChild(btn);
-      rssEpisodesEl.appendChild(row);
+      episodesEl.appendChild(row);
     }
   } catch (err) {
-    setStatus(rssStatus, err.message || String(err), "error");
+    setStatus(statusEl, err.message || String(err), "error");
   }
 }
 
 document.getElementById("rss-list-btn").addEventListener("click", () => {
   const url = document.getElementById("rss-url").value.trim();
   if (!url) return;
-  listAndRenderEpisodes(url);
+  listAndRenderEpisodes(url, { statusEl: rssStatus, episodesEl: rssEpisodesEl });
 });
 
 // ---- iTunes tab -------------------------------------------------------
+
+const itunesStatusEl = document.getElementById("itunes-status");
+const itunesCandidatesEl = document.getElementById("itunes-candidates");
+const itunesEpisodesEl = document.getElementById("itunes-episodes");
 
 function renderCandidates(container, candidates) {
   container.innerHTML = "";
@@ -307,9 +307,10 @@ function renderCandidates(container, candidates) {
     btn.className = "small";
     btn.textContent = "Browse episodes";
     btn.addEventListener("click", () => {
-      document.getElementById("rss-url").value = candidate.feedUrl;
-      switchToTab("rss");
-      listAndRenderEpisodes(candidate.feedUrl);
+      // The RSS feed behind a show is an implementation detail - list its
+      // episodes right here instead of sending the visitor to the RSS tab.
+      container.innerHTML = "";
+      listAndRenderEpisodes(candidate.feedUrl, { statusEl: itunesStatusEl, episodesEl: itunesEpisodesEl });
     });
 
     row.appendChild(left);
@@ -321,13 +322,15 @@ function renderCandidates(container, candidates) {
 // Returns the resolve function itself so callers besides the button (e.g. a
 // live-search debounce on the input) can trigger the same lookup-or-search
 // flow and get the same status/candidate rendering.
-function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, resolve, noMatchHint }) {
+function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesEl, resolve, noMatchHint }) {
   const statusEl = document.getElementById(statusId);
   const candidatesContainer = document.getElementById(candidatesEl);
+  const episodesContainer = episodesEl && document.getElementById(episodesEl);
 
   async function runResolve(value) {
     setStatus(statusEl, "Looking up show…");
     candidatesContainer.innerHTML = "";
+    if (episodesContainer) episodesContainer.innerHTML = "";
     try {
       const { title, candidates } = await resolve(value);
       if (candidates.length === 0) {
@@ -355,6 +358,7 @@ const runItunesResolve = wireLinkResolver({
   inputId: "itunes-url",
   statusId: "itunes-status",
   candidatesEl: "itunes-candidates",
+  episodesEl: "itunes-episodes",
   resolve: resolveItunesInput,
   noMatchHint: (value) =>
     looksLikeUrl(value)
@@ -367,8 +371,6 @@ const runItunesResolve = wireLinkResolver({
 // on every keystroke of a URL would just be a string that can't match
 // anything until it's complete anyway.
 const itunesInput = document.getElementById("itunes-url");
-const itunesStatusEl = document.getElementById("itunes-status");
-const itunesCandidatesEl = document.getElementById("itunes-candidates");
 let itunesSearchTimer = null;
 
 itunesInput.addEventListener("input", () => {
@@ -377,6 +379,7 @@ itunesInput.addEventListener("input", () => {
   if (looksLikeUrl(value) || value.length < 2) {
     setStatus(itunesStatusEl, "");
     itunesCandidatesEl.innerHTML = "";
+    itunesEpisodesEl.innerHTML = "";
     return;
   }
   itunesSearchTimer = setTimeout(() => runItunesResolve(value), 350);
