@@ -13,6 +13,16 @@ function extractAppleId(url) {
   return match ? match[1] : null;
 }
 
+// An episode-specific Apple Podcasts link carries an extra ?i=<id> query
+// param (the show link's /id<showId> stays the same either way).
+function extractEpisodeId(url) {
+  try {
+    return new URL(url).searchParams.get("i");
+  } catch {
+    return null;
+  }
+}
+
 function toCandidates(results) {
   return results
     .filter((r) => r.feedUrl)
@@ -26,6 +36,33 @@ function toCandidates(results) {
 
 export function looksLikeUrl(value) {
   return /^https?:\/\//i.test(value.trim());
+}
+
+// Apple's Lookup API has no way to fetch a single podcast episode directly
+// by its own id (confirmed by testing: id=<episodeId>&entity=podcastEpisode
+// returns zero results even for an episode that definitely exists) - the
+// only way to get episode metadata is to list a show's episodes and find
+// it there, and that list is capped at Apple's documented max of 200 most
+// recent episodes. So an episode link only resolves this way if it's
+// within roughly the show's last 200 releases; older links fall back to
+// resolveItunesToFeeds's normal show-level result in resolveItunesInput.
+async function resolveAppleEpisode(showId, episodeId) {
+  const res = await fetch(`https://itunes.apple.com/lookup?id=${showId}&entity=podcastEpisode&limit=200`);
+  if (!res.ok) throw new Error(`iTunes lookup failed (HTTP ${res.status}).`);
+  const data = await res.json();
+  const match = (data.results || []).find(
+    (r) => r.wrapperType === "podcastEpisode" && String(r.trackId) === episodeId
+  );
+  if (!match || !match.episodeUrl) return null;
+
+  return {
+    title: match.trackName,
+    audioUrl: match.episodeUrl,
+    // Reformatted to RFC 822 (matching RSS pubDate's format) so it flows
+    // through the same display formatting as feed-sourced episodes.
+    pubDate: match.releaseDate ? new Date(match.releaseDate).toUTCString() : "",
+    durationSeconds: match.trackTimeMillis ? Math.round(match.trackTimeMillis / 1000) : null,
+  };
 }
 
 export async function resolveItunesToFeeds(url) {
@@ -62,5 +99,19 @@ export async function searchItunesPodcasts(term) {
 }
 
 export async function resolveItunesInput(value) {
-  return looksLikeUrl(value) ? resolveItunesToFeeds(value) : searchItunesPodcasts(value);
+  if (!looksLikeUrl(value)) return searchItunesPodcasts(value);
+
+  const showId = extractAppleId(value);
+  const episodeId = extractEpisodeId(value);
+  if (showId && episodeId) {
+    const episode = await resolveAppleEpisode(showId, episodeId);
+    if (episode) return { title: episode.title, candidates: [], episode };
+  }
+
+  const result = await resolveItunesToFeeds(value);
+  // Pasted an episode link, but that episode is outside Apple's 200-episode
+  // lookback - the caller falls back to showing the show's recent episodes,
+  // but should say so rather than silently substituting a different result.
+  if (showId && episodeId) result.episodeNotFound = true;
+  return result;
 }

@@ -221,6 +221,39 @@ function formatEpisodeMeta(ep) {
   return parts.join(" · ");
 }
 
+function buildEpisodeRow(ep) {
+  const row = document.createElement("div");
+  row.className = "episode-row";
+
+  const label = document.createElement("span");
+  label.textContent = ep.title;
+
+  const meta = document.createElement("span");
+  meta.className = "meta";
+  meta.textContent = formatEpisodeMeta(ep);
+
+  const btn = document.createElement("button");
+  btn.className = "small";
+  btn.textContent = "Convert";
+  btn.addEventListener("click", () => {
+    // Immediate feedback at the click point - the Jobs table can be far
+    // below a long episode list, so without this a click looks like it
+    // did nothing until you scroll down.
+    btn.textContent = "Queued";
+    btn.disabled = true;
+    addJob({ title: ep.title, getFile: () => fetchEpisodeAudio(ep.audioUrl) });
+  });
+
+  const left = document.createElement("div");
+  left.appendChild(label);
+  left.appendChild(document.createElement("br"));
+  left.appendChild(meta);
+
+  row.appendChild(left);
+  row.appendChild(btn);
+  return row;
+}
+
 async function listAndRenderEpisodes(feedUrl, { statusEl, episodesEl }) {
   setStatus(statusEl, "Loading feed…");
   episodesEl.innerHTML = "";
@@ -228,36 +261,7 @@ async function listAndRenderEpisodes(feedUrl, { statusEl, episodesEl }) {
     const episodes = await listRssEpisodes(feedUrl);
     setStatus(statusEl, `${episodes.length} episode(s) found.`);
     for (const ep of episodes) {
-      const row = document.createElement("div");
-      row.className = "episode-row";
-
-      const label = document.createElement("span");
-      label.textContent = ep.title;
-
-      const meta = document.createElement("span");
-      meta.className = "meta";
-      meta.textContent = formatEpisodeMeta(ep);
-
-      const btn = document.createElement("button");
-      btn.className = "small";
-      btn.textContent = "Convert";
-      btn.addEventListener("click", () => {
-        // Immediate feedback at the click point - the Jobs table can be far
-        // below a long episode list, so without this a click looks like it
-        // did nothing until you scroll down.
-        btn.textContent = "Queued";
-        btn.disabled = true;
-        addJob({ title: ep.title, getFile: () => fetchEpisodeAudio(ep.audioUrl) });
-      });
-
-      const left = document.createElement("div");
-      left.appendChild(label);
-      left.appendChild(document.createElement("br"));
-      left.appendChild(meta);
-
-      row.appendChild(left);
-      row.appendChild(btn);
-      episodesEl.appendChild(row);
+      episodesEl.appendChild(buildEpisodeRow(ep));
     }
   } catch (err) {
     setStatus(statusEl, err.message || String(err), "error");
@@ -332,13 +336,25 @@ function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesE
     candidatesContainer.innerHTML = "";
     if (episodesContainer) episodesContainer.innerHTML = "";
     try {
-      const { title, candidates } = await resolve(value);
+      const { title, candidates, episode, episodeNotFound } = await resolve(value);
+      // A pasted episode-specific link resolved straight to that one
+      // episode - skip the show/browse step entirely.
+      if (episode && episodesContainer) {
+        setStatus(statusEl, `Found "${episode.title}":`);
+        episodesContainer.appendChild(buildEpisodeRow(episode));
+        return;
+      }
       if (candidates.length === 0) {
         const hint = typeof noMatchHint === "function" ? noMatchHint(value) : noMatchHint;
         setStatus(statusEl, `No matches for "${title}" — ${hint}`, "error");
         return;
       }
-      setStatus(statusEl, `Matches for "${title}":`);
+      setStatus(
+        statusEl,
+        episodeNotFound
+          ? `Couldn't find that specific episode (Apple only exposes a show's ~200 most recent episodes) — showing "${title}"'s recent episodes instead:`
+          : `Matches for "${title}":`
+      );
       renderCandidates(candidatesContainer, candidates);
     } catch (err) {
       setStatus(statusEl, err.message || String(err), "error");
