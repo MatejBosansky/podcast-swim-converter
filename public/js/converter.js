@@ -31,8 +31,27 @@ export const MAX_INPUT_BYTES = 1.5 * 1024 * 1024 * 1024;
 const WATCHDOG_FLOOR_MS = 2 * 60 * 1000;
 const WATCHDOG_MS_PER_MB = 4000;
 
+// Every browser on iOS/iPadOS (Safari, Chrome, Firefox, Edge alike) is
+// required to run on Apple's WebKit engine, and that engine's WASM
+// threads/SharedArrayBuffer implementation has a confirmed crash bug with
+// ffmpeg.wasm's multi-threaded core: verified via a real device test (iOS
+// 27 Simulator) where even the lightest possible conversion (preset=none)
+// failed immediately with "RuntimeError: Out of bounds memory access" -
+// not a hang, an outright WASM trap. Desktop Safari (same engine family,
+// separately confirmed working) isn't affected, so this checks the OS,
+// not "is this Safari". Detect and skip straight to the single-threaded
+// core there rather than wasting a guaranteed-to-fail attempt.
+function isIOS() {
+  if (typeof navigator === "undefined") return false;
+  const ua = navigator.userAgent || "";
+  if (/iPad|iPhone|iPod/.test(ua)) return true;
+  // iPadOS 13+ disguises itself as "Macintosh" in the UA string but is
+  // touch-capable, unlike an actual Mac (maxTouchPoints is 0 there).
+  return navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1;
+}
+
 let enginePromise = null;
-let forceSingleThreaded = false;
+let forceSingleThreaded = isIOS();
 
 class TimeoutError extends Error {}
 
@@ -177,15 +196,23 @@ export async function convert(file, options, onProgress) {
 
   const timeoutMs = Math.max(WATCHDOG_FLOOR_MS, (file.size / (1024 * 1024)) * WATCHDOG_MS_PER_MB);
 
+  // Besides a stall (TimeoutError), the multi-threaded core can also hard-
+  // crash outright with a WASM trap (WebAssembly.RuntimeError) - confirmed
+  // on iOS WebKit, see isIOS() above. Both failure modes get the same
+  // remedy: kill the engine and retry once single-threaded.
+  const isRetryable = (err) =>
+    err instanceof TimeoutError ||
+    (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError);
+
   try {
     return await withTimeout(runConversion(file, options, onProgress), timeoutMs);
   } catch (err) {
-    if (!(err instanceof TimeoutError)) throw err;
+    if (!isRetryable(err)) throw err;
 
-    console.warn(
-      `[converter] conversion stalled past ${Math.round(timeoutMs / 1000)}s - likely a multi-threaded ` +
-      `ffmpeg.wasm deadlock. Killing the engine and retrying once on the single-threaded core.`
-    );
+    const reason = err instanceof TimeoutError
+      ? `stalled past ${Math.round(timeoutMs / 1000)}s - likely a multi-threaded ffmpeg.wasm deadlock`
+      : `crashed (${err.message}) - likely a multi-threaded ffmpeg.wasm/engine incompatibility`;
+    console.warn(`[converter] conversion ${reason}. Killing the engine and retrying once on the single-threaded core.`);
     forceSingleThreaded = true;
     await resetEngine();
 
