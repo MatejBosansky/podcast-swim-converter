@@ -116,6 +116,50 @@
     </table>
   </section>
 
+  <section class="faq">
+    <details>
+      <summary>FAQ</summary>
+      <div class="faq-body">
+        <details>
+          <summary>Is my audio file uploaded anywhere?</summary>
+          <p>No. Conversion runs entirely in your browser, on your own device — your file never leaves it.</p>
+        </details>
+        <details>
+          <summary>Why do I need to keep the tab open while converting?</summary>
+          <p>The conversion happens in this browser tab, not on a server. If you close the tab or keep it in background, your OS suspends it in the background and the conversion stops.</p>
+        </details>
+        <details>
+          <summary>What's the difference between the mild, strong, and none presets?</summary>
+          <p>Mild and strong both boost speech clarity and even out volume for bone-conduction headphones — strong applies it more aggressively, for noisier/splashier conditions. None skips all of that and just re-encodes the file to your chosen format (playback speed still applies).</p>
+        </details>
+        <details>
+          <summary>What file formats are supported?</summary>
+          <p>Upload almost anything your browser's engine can read (mp3, wav, m4a, flac, ogg, opus, aac, aiff). Convert to mp3, m4a, opus, ogg, wav, or flac.</p>
+        </details>
+        <details>
+          <summary>Is there a file size limit?</summary>
+          <p>Yes, about 1.5GB per file — the practical ceiling of the in-browser conversion engine's memory. Typical 1–3 hour episodes are well within this.</p>
+        </details>
+        <details>
+          <summary>Does this work on my phone?</summary>
+          <p>Yes — iOS Safari, Chrome, Android, desktop browsers are all supported. (iOS specifically runs a slightly different, more compatible engine mode under the hood to avoid a browser-level bug.)</p>
+        </details>
+        <details>
+          <summary>Can I get a specific old episode, not just the recent ones?</summary>
+          <p>Yes — paste that episode's own link from Apple Podcasts (the one with <code>?i=</code> in the URL) and it resolves directly to that episode instead of only showing the most recent ones. This works as far back as Apple's directory allows searching, which is a show's latest 200 episodes.</p>
+        </details>
+        <details>
+          <summary>Can I convert a YouTube video?</summary>
+          <p>No — YouTube actively blocks this kind of extraction and requires server-side infrastructure this project intentionally doesn't have. Download the audio yourself (only content you have the rights to) and use the Upload files tab.</p>
+        </details>
+        <details>
+          <summary>Why did my conversion fail?</summary>
+          <p>Usually a transient issue — some ad-inserted episodes serve a corrupted/truncated file on one attempt but a clean one on retry. Just try converting again.</p>
+        </details>
+      </div>
+    </details>
+  </section>
+
   <footer>
     <span id="version-info"></span>
   </footer>

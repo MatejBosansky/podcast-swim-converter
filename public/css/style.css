@@ -135,3 +135,20 @@ th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: upp
 
 footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 12px; line-height: 1.6; }
 footer a { color: var(--accent); }
+
+/* Deliberately low-key: no card background/border, small type, the whole
+   section collapsed behind one top-level toggle by default - this is a
+   reference for the rare visitor who wants it, not something that should
+   compete with the actual tool above. */
+.faq { margin-top: 28px; }
+.faq > details > summary {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .04em;
+  color: var(--muted); cursor: pointer;
+}
+.faq > details > summary:hover { color: var(--text); }
+.faq-body { margin-top: 10px; }
+.faq-body details { border-top: 1px solid var(--border); padding: 8px 0; }
+.faq-body summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.faq-body summary:hover { color: var(--text); }
+.faq-body p { color: var(--muted); font-size: 12px; line-height: 1.5; margin: 6px 0 0; }
+.faq code { font-size: 11px; }
