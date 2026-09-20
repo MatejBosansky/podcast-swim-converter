@@ -66,6 +66,9 @@ export function buildFilters(preset, mono, slow) {
 export const OUTPUT_FORMATS = {
   mp3: { ext: "mp3", mime: "audio/mpeg", args: ["-c:a", "libmp3lame", "-q:a", "2"] },
   m4a: { ext: "m4a", mime: "audio/mp4", args: ["-c:a", "aac", "-b:a", "192k"] },
+  // Same AAC-in-MP4 container as m4a - some devices/players only recognize
+  // the .mp4 extension for audio, not .m4a, despite it being the same format.
+  mp4: { ext: "mp4", mime: "audio/mp4", args: ["-c:a", "aac", "-b:a", "192k"] },
   opus: { ext: "opus", mime: "audio/ogg", args: ["-c:a", "libopus", "-b:a", "128k"] },
   ogg: { ext: "ogg", mime: "audio/ogg", args: ["-c:a", "libvorbis", "-q:a", "5"] },
   wav: { ext: "wav", mime: "audio/wav", args: ["-c:a", "pcm_s16le"] },
