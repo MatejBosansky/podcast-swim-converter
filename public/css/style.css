@@ -26,7 +26,16 @@ body {
   padding: 32px 20px 80px;
 }
 
+.header-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
 header h1 { margin: 0 0 6px; font-size: 28px; }
+.support { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.support-text { font-size: 13px; color: var(--muted); }
+.bmc-link {
+  display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap;
+  background: var(--accent); color: #06222b; font-weight: 600; font-size: 13px;
+  padding: 7px 14px; border-radius: 999px; text-decoration: none;
+}
+.bmc-link:hover { background: var(--accent-strong); }
 .sub { color: var(--muted); line-height: 1.5; margin: 0 0 10px; }
 .sub-note { color: var(--muted); line-height: 1.5; margin: 0 0 28px; font-size: 13px; }
 .sub-note strong { color: var(--text); }
