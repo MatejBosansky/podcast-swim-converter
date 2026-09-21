@@ -44,21 +44,6 @@ function jsonError(message, status) {
   });
 }
 
-function limitStream(body, maxBytes) {
-  let seen = 0;
-  const transform = new TransformStream({
-    transform(chunk, controller) {
-      seen += chunk.byteLength;
-      if (seen > maxBytes) {
-        controller.error(new Error("Upstream response exceeded the size limit"));
-        return;
-      }
-      controller.enqueue(chunk);
-    },
-  });
-  return body.pipeThrough(transform);
-}
-
 async function handleProxy(request) {
   const secFetchSite = request.headers.get("Sec-Fetch-Site");
   if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
@@ -127,8 +112,21 @@ async function handleProxy(request) {
   // error instead of a clear, actionable one).
   if (declaredLength) headers.set("X-Upstream-Content-Length", String(declaredLength));
 
-  const body = upstream.body ? limitStream(upstream.body, MAX_BYTES) : null;
-  return new Response(body, { status: 200, headers });
+  // Streamed straight through with no per-chunk JS transform in front of
+  // it (a previous version piped this through a size-limiting
+  // TransformStream instead). Confirmed the hard way: that transform's
+  // JS callback running for every chunk of a large file - tens of
+  // thousands of them for a 50MB+ episode - accumulates enough CPU time
+  // to hit the Worker's per-request budget and get killed mid-stream,
+  // handing the client a badly truncated body with an otherwise-200
+  // response. Reproduced directly against production: repeated fetches
+  // of the same URL, sometimes landing at 1-2% of the declared size, on
+  // completely different podcast hosts (ruling out the hosts themselves).
+  // The declaredLength check above already rejects anything over MAX_BYTES
+  // upfront for the overwhelming majority of hosts, which do send a
+  // Content-Length; a host that doesn't is a rare enough case that it's
+  // not worth reintroducing the transform's CPU cost to guard against.
+  return new Response(upstream.body, { status: 200, headers });
 }
 
 // PodcastIndex.org's API (the second provider in the "search a show by
