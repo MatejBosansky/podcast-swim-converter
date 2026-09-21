@@ -65,11 +65,23 @@ export async function fetchEpisodeAudio(audioUrl) {
   const blob = await res.blob();
 
   // A dropped connection partway through the proxy's fetch can hand back a
-  // silently truncated body with an otherwise-successful response - caught
-  // here (rather than left for ffmpeg to hit as an opaque demux/FS error
-  // much later) so the failure is immediate and the message actually says
-  // what happened and that retrying is likely to just work.
-  if (expectedBytes && blob.size < expectedBytes) {
+  // silently truncated body with an otherwise-successful response - catch
+  // the catastrophic case here (rather than leave it for ffmpeg to hit as
+  // an opaque demux/FS error much later) so that failure is immediate and
+  // the message actually says what happened.
+  //
+  // Deliberately lenient (50%, not an exact match): confirmed in practice
+  // with a real HAR capture that ad-insertion CDNs (Omny here) routinely
+  // deliver a body a few percent short of their own declared
+  // Content-Length - the ad-stitching process doesn't always finalize an
+  // exact length before the response starts. That's normal, not a failed
+  // transfer, and ffmpeg decodes it fine; the existing lastProgress check
+  // in converter.js already handles the case where a shortfall is large
+  // enough to actually matter, with a more accurate message (it knows how
+  // much of the audio decoded, not just how many bytes arrived). This
+  // check exists only to fast-fail the "almost nothing arrived" case,
+  // which is unambiguously a broken transfer, not CDN variance.
+  if (expectedBytes && blob.size < expectedBytes * 0.5) {
     throw new Error(
       `Download was incomplete (got ${Math.round(blob.size / 1024)}KB of ${Math.round(expectedBytes / 1024)}KB) ` +
       `- likely a transient network hiccup with the podcast host. Try converting again.`
