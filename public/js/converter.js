@@ -283,6 +283,30 @@ export async function convert(file, options, onProgress) {
     err instanceof TimeoutError ||
     (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError);
 
+  // A long episode decoded to an uncompressed/lossless format (wav, flac)
+  // can need close to a gigabyte of browser memory just for the output
+  // audio data, on top of the input file and ffmpeg's own decode buffers -
+  // confirmed in practice: a 1.5-hour episode to wav threw exactly this on
+  // an ordinary Windows laptop. Retrying single-threaded wouldn't help (the
+  // buffer is simply too big to allocate), so skip straight to a clear,
+  // actionable message instead of the raw, cryptic browser error.
+  const isOutOfMemoryError = (err) => {
+    const message = (err && err.message) || String(err);
+    return (
+      err instanceof RangeError ||
+      /array buffer allocation failed/i.test(message) ||
+      /out of memory/i.test(message) ||
+      /cannot enlarge memory/i.test(message)
+    );
+  };
+  const oomError = () =>
+    new Error(
+      `Ran out of browser memory converting this episode to ${options.outputFormat.toUpperCase()} - ` +
+      `long episodes decoded to an uncompressed or lossless format can need close to a gigabyte of ` +
+      `memory just for the audio data. Try mp3, m4a, opus, or ogg instead (much smaller in memory for ` +
+      `the same length), or convert on a device with more RAM.`
+    );
+
   const attempt = () =>
     withStallWatchdog(
       (resetStall) =>
@@ -296,6 +320,7 @@ export async function convert(file, options, onProgress) {
   try {
     return await attempt();
   } catch (err) {
+    if (isOutOfMemoryError(err)) throw oomError();
     if (!isRetryable(err)) throw err;
 
     const reason = err instanceof TimeoutError
@@ -308,6 +333,7 @@ export async function convert(file, options, onProgress) {
     try {
       return await attempt();
     } catch (retryErr) {
+      if (isOutOfMemoryError(retryErr)) throw oomError();
       if (retryErr instanceof TimeoutError) {
         throw new Error(
           "Conversion stalled twice, including on a single-threaded retry, with no progress happening " +
