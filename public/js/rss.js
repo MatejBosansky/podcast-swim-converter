@@ -58,38 +58,59 @@ function filenameFromUrl(url, contentType) {
   return `episode.${ext}`;
 }
 
-export async function fetchEpisodeAudio(audioUrl) {
+async function fetchEpisodeAudioOnce(audioUrl) {
   const res = await proxyFetch(audioUrl);
   const contentType = res.headers.get("content-type") || "audio/mpeg";
   const expectedBytes = Number(res.headers.get("x-upstream-content-length") || 0);
   const blob = await res.blob();
 
-  // A dropped connection partway through the proxy's fetch can hand back a
-  // silently truncated body with an otherwise-successful response - catch
-  // the catastrophic case here (rather than leave it for ffmpeg to hit as
-  // an opaque demux/FS error much later) so that failure is immediate and
-  // the message actually says what happened.
+  // A streamed proxy response can come back silently truncated with an
+  // otherwise-successful response - catch the catastrophic case here
+  // (rather than leave it for ffmpeg to hit as an opaque demux/FS error
+  // much later) so that failure is immediate and the message actually
+  // says what happened.
   //
-  // Deliberately lenient (50%, not an exact match): confirmed in practice
-  // with a real HAR capture that ad-insertion CDNs (Omny here) routinely
-  // deliver a body a few percent short of their own declared
-  // Content-Length - the ad-stitching process doesn't always finalize an
-  // exact length before the response starts. That's normal, not a failed
-  // transfer, and ffmpeg decodes it fine; the existing lastProgress check
-  // in converter.js already handles the case where a shortfall is large
-  // enough to actually matter, with a more accurate message (it knows how
-  // much of the audio decoded, not just how many bytes arrived). This
-  // check exists only to fast-fail the "almost nothing arrived" case,
-  // which is unambiguously a broken transfer, not CDN variance.
+  // Deliberately lenient (50%, not an exact match): ad-insertion CDNs
+  // (Omny, confirmed via a real HAR capture) routinely deliver a body a
+  // few percent short of their own declared Content-Length - the
+  // ad-stitching process doesn't always finalize an exact length before
+  // the response starts. That's normal, not a failed transfer, and ffmpeg
+  // decodes it fine; the existing lastProgress check in converter.js
+  // already handles a shortfall large enough to actually matter, with a
+  // more accurate message (it knows how much audio decoded, not just how
+  // many bytes arrived). This check exists only to catch the "way too
+  // little arrived" case.
   if (expectedBytes && blob.size < expectedBytes * 0.5) {
     throw new Error(
-      `Download was incomplete (got ${Math.round(blob.size / 1024)}KB of ${Math.round(expectedBytes / 1024)}KB) ` +
-      `- likely a transient network hiccup with the podcast host. Try converting again.`
+      `Download was incomplete (got ${Math.round(blob.size / 1024)}KB of ${Math.round(expectedBytes / 1024)}KB)`
     );
   }
 
   const name = filenameFromUrl(audioUrl, contentType);
   return new File([blob], name, { type: contentType });
+}
+
+// Confirmed in practice (repeated direct tests against the production
+// proxy route): large streamed responses through /api/proxy intermittently
+// come back badly truncated - sometimes just a few hundred KB of a 50MB
+// file - even for isolated, spaced-out requests to a host that serves the
+// exact same file perfectly when fetched directly, bypassing the proxy.
+// That points at the proxy's own response streaming (likely a platform-
+// level quirk in how the Worker keeps a long-lived stream alive) rather
+// than anything about the podcast host - and a plain retry reliably
+// recovers, so retry automatically instead of making a visitor do it by
+// hand every time.
+export async function fetchEpisodeAudio(audioUrl, attempts = 4) {
+  let lastErr;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    try {
+      return await fetchEpisodeAudioOnce(audioUrl);
+    } catch (err) {
+      lastErr = err;
+      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 750));
+    }
+  }
+  throw new Error(`${lastErr.message} after ${attempts} attempts - the podcast host or our proxy may be having a moment. Try converting again in a bit.`);
 }
 
 // Exposed for callers that want to stream/HEAD the URL directly instead
