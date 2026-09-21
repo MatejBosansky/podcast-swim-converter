@@ -173,6 +173,25 @@ function guessInputExt(filename) {
   return match ? match[0] : ".bin";
 }
 
+// m4a and mp4 are byte-identical containers (AAC audio, no video) - just
+// different extension conventions - so a source in either one can pass
+// through as either.
+const FORMAT_ALIASES = { m4a: ["m4a", "mp4"], mp4: ["m4a", "mp4"] };
+
+// True only when the request asks for literally nothing to change: no DSP
+// chain (preset "none"), no speed change (that's still a real edit - it
+// runs atempo), and the requested output format is the same container the
+// source is already in (or its alias - see FORMAT_ALIASES). When true,
+// convert() skips ffmpeg entirely instead of round-tripping through a
+// decode+re-encode that would only cost time and quietly lose a little
+// quality for a file that was never going to change.
+function canPassThrough(file, options) {
+  if (options.preset !== "none" || options.slow) return false;
+  const sourceKey = guessInputExt(file.name).replace(/^\./, "").toLowerCase();
+  const equivalents = FORMAT_ALIASES[sourceKey] || [sourceKey];
+  return equivalents.includes(options.outputFormat);
+}
+
 async function runConversion(file, options, onProgress) {
   const ffmpeg = await loadEngine();
   const format = OUTPUT_FORMATS[options.outputFormat] || OUTPUT_FORMATS.mp3;
@@ -237,6 +256,13 @@ export async function convert(file, options, onProgress) {
     throw new Error(
       `File is ${mb}MB, above the ~1.5GB limit this browser-based converter can handle in one pass.`
     );
+  }
+
+  if (canPassThrough(file, options)) {
+    const format = OUTPUT_FORMATS[options.outputFormat] || OUTPUT_FORMATS.mp3;
+    const buffer = await file.arrayBuffer();
+    if (onProgress) onProgress(1);
+    return new Blob([buffer], { type: format.mime });
   }
 
   // Besides a stall (TimeoutError), the multi-threaded core can also hard-
