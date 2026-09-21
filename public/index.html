@@ -53,19 +53,25 @@
   </header>
 
   <section class="options card">
-    <h2>Processing options</h2>
-    <div class="options-grid">
+    <div class="options-header">
+      <h2>Processing options</h2>
+      <label class="toggle-label">
+        <input type="checkbox" id="opt-processing-enabled" checked>
+        Convert audio
+      </label>
+    </div>
+    <div class="options-grid" id="options-grid">
       <label>
         Preset
         <select id="opt-preset">
           <option value="mild" selected>mild</option>
           <option value="strong">strong</option>
-          <option value="none">none (just download)</option>
+          <option value="none">none</option>
         </select>
         <small id="opt-preset-hint">
           mild = mild speech boost<br>
           strong = heavier speech boost<br>
-          none = no speech processing, just download and convert
+          none = no speech boost, just channels/speed/format below
         </small>
       </label>
       <label>
@@ -94,6 +100,9 @@
         </select>
       </label>
     </div>
+    <p class="download-only-notice hidden" id="download-only-notice">
+      Only download — the file comes through exactly as-is, no conversion applied.
+    </p>
   </section>
 
   <section class="card">
@@ -176,7 +185,11 @@
         </details>
         <details>
           <summary>What's the difference between the mild, strong, and none presets?</summary>
-          <p>Mild and strong both boost speech clarity and even out volume for bone-conduction headphones — strong applies it more aggressively, for noisier/splashier conditions. None skips all of that; if your chosen output format also matches the source file's, it skips conversion entirely too, for an instant, lossless download — otherwise it re-encodes into your chosen format with no processing applied. Playback speed still applies either way, but forces a re-encode since it actually changes the audio.</p>
+          <p>Mild and strong both boost speech clarity and even out volume for bone-conduction headphones — strong applies it more aggressively, for noisier/splashier conditions. None skips just that boost; channels and playback speed still apply if you set them. If you also keep stereo, don't set a speed, and your chosen output format already matches the source file's, it skips conversion entirely, for an instant, lossless download — otherwise it re-encodes into your chosen format with whatever processing you did ask for.</p>
+        </details>
+        <details>
+          <summary>Can I just download the original file with no changes at all?</summary>
+          <p>Yes — uncheck "Convert audio" next to Processing options. The whole options panel disappears (none of it applies) and every episode you convert after that comes through exactly as the podcast host serves it, instantly, with its original format and quality untouched.</p>
         </details>
         <details>
           <summary>What file formats are supported?</summary>

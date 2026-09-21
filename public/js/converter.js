@@ -168,7 +168,7 @@ export function preloadEngine(onLog) {
   });
 }
 
-function guessInputExt(filename) {
+export function guessInputExt(filename) {
   const match = /\.[a-zA-Z0-9]+$/.exec(filename || "");
   return match ? match[0] : ".bin";
 }
@@ -179,14 +179,14 @@ function guessInputExt(filename) {
 const FORMAT_ALIASES = { m4a: ["m4a", "mp4"], mp4: ["m4a", "mp4"] };
 
 // True only when the request asks for literally nothing to change: no DSP
-// chain (preset "none"), no speed change (that's still a real edit - it
-// runs atempo), and the requested output format is the same container the
-// source is already in (or its alias - see FORMAT_ALIASES). When true,
-// convert() skips ffmpeg entirely instead of round-tripping through a
-// decode+re-encode that would only cost time and quietly lose a little
-// quality for a file that was never going to change.
+// chain (preset "none"), no channel downmix or speed change (those are
+// still real edits), and the requested output format is the same
+// container the source is already in (or its alias - see
+// FORMAT_ALIASES). When true, convert() skips ffmpeg entirely instead of
+// round-tripping through a decode+re-encode that would only cost time and
+// quietly lose a little quality for a file that was never going to change.
 function canPassThrough(file, options) {
-  if (options.preset !== "none" || options.slow) return false;
+  if (options.preset !== "none" || options.slow || options.mono) return false;
   const sourceKey = guessInputExt(file.name).replace(/^\./, "").toLowerCase();
   const equivalents = FORMAT_ALIASES[sourceKey] || [sourceKey];
   return equivalents.includes(options.outputFormat);
@@ -247,7 +247,7 @@ async function runConversion(file, options, onProgress) {
 
 /**
  * @param {File|Blob} file
- * @param {{preset: string, mono: boolean, slow: number|null, outputFormat: string}} options
+ * @param {{preset: string, mono: boolean, slow: number|null, outputFormat: string, raw?: boolean}} options
  * @param {(progress: number) => void} [onProgress] 0..1
  */
 export async function convert(file, options, onProgress) {
@@ -256,6 +256,16 @@ export async function convert(file, options, onProgress) {
     throw new Error(
       `File is ${mb}MB, above the ~1.5GB limit this browser-based converter can handle in one pass.`
     );
+  }
+
+  // The "Only download" toggle: the visitor explicitly asked for the exact
+  // original file, no options panel involved at all - hand it back
+  // completely untouched, not even routed through canPassThrough's
+  // format-matching logic below (which still re-containers when the
+  // formats differ; this never does).
+  if (options.raw) {
+    if (onProgress) onProgress(1);
+    return file;
   }
 
   if (canPassThrough(file, options)) {

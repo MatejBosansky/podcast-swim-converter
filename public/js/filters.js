@@ -4,7 +4,9 @@
 export const PRESETS = ["none", "mild", "strong"];
 
 // "none" is for using this purely as a downloader (fetch + re-container to
-// the chosen output format, no swim-clarity processing at all).
+// the chosen output format, no swim-clarity boost/EQ/compressor). Channels
+// and playback speed are independent knobs from the clarity chain, so both
+// still apply under "none" - only the swim-specific processing is skipped.
 export function buildFilters(preset, mono, slow) {
   if (!PRESETS.includes(preset)) {
     throw new Error(`Unknown preset: ${preset}`);
@@ -18,10 +20,11 @@ export function buildFilters(preset, mono, slow) {
     tempo = `atempo=${slow}`;
   }
 
-  // "none" skips the swim-clarity chain entirely, but speed is a separate,
-  // independent knob (useful even for a plain download) so it still applies.
   if (preset === "none") {
-    return tempo || "";
+    const chain = [];
+    if (mono) chain.push("pan=mono|c0=0.5*c0+0.5*c1");
+    if (tempo) chain.push(tempo);
+    return chain.filter(Boolean).join(",");
   }
 
   let eq, comp, exciter, loud;

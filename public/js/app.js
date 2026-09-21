@@ -1,4 +1,4 @@
-import { convert, preloadEngine } from "./converter.js";
+import { convert, preloadEngine, guessInputExt } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
 import { resolveItunesInput, looksLikeUrl } from "./itunes-lookup.js";
 import { resolvePodcastIndexInput, looksLikeUrl as piLooksLikeUrl } from "./podcastindex-lookup.js";
@@ -19,22 +19,27 @@ for (const btn of document.querySelectorAll(".tab-btn")) {
 const presetSelect = document.getElementById("opt-preset");
 const monoSelect = document.getElementById("opt-mono");
 const slowInput = document.getElementById("opt-slow");
+const processingToggle = document.getElementById("opt-processing-enabled");
+const optionsGrid = document.getElementById("options-grid");
+const downloadOnlyNotice = document.getElementById("download-only-notice");
 
 function currentOptions() {
+  const raw = !processingToggle.checked;
   const preset = presetSelect.value;
-  const noProcessing = preset === "none";
-  const mono = !noProcessing && monoSelect.value === "true";
+  const mono = monoSelect.value === "true";
   const slowRaw = slowInput.value.trim();
   const slow = slowRaw ? Number(slowRaw) : null;
   const outputFormat = document.getElementById("opt-format").value;
-  return { preset, mono, slow, outputFormat };
+  return { preset, mono, slow, outputFormat, raw };
 }
 
-// "none" skips the swim-clarity chain, so grey out mono downmix (a clarity
-// decision) - but playback speed is independent and stays available even
-// for a plain download.
-presetSelect.addEventListener("change", () => {
-  monoSelect.disabled = presetSelect.value === "none";
+// The "Only download" master toggle: unchecked hides the whole options
+// panel (its settings are irrelevant when nothing is going to be
+// processed) and shows a plain-language notice instead, so it's obvious
+// up front that the file comes through untouched.
+processingToggle.addEventListener("change", () => {
+  optionsGrid.classList.toggle("hidden", !processingToggle.checked);
+  downloadOnlyNotice.classList.toggle("hidden", processingToggle.checked);
 });
 
 // ---- Job queue ----------------------------------------------------------
@@ -159,7 +164,10 @@ async function processQueue() {
 
         job.status = "done";
         job.resultUrl = URL.createObjectURL(blob);
-        job.resultName = resultFilename(job.title, job.options.outputFormat);
+        // "Only download" mode never picked an output format - name the
+        // result after whatever extension the source file actually has.
+        const ext = job.options.raw ? guessInputExt(file.name).replace(/^\./, "") : job.options.outputFormat;
+        job.resultName = resultFilename(job.title, ext);
       } catch (err) {
         job.status = "error";
         job.error = err && err.message ? err.message : String(err);

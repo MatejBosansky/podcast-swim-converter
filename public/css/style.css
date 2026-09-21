@@ -50,11 +50,27 @@ header h1 { margin: 0 0 6px; font-size: 28px; }
 
 .card h2 { margin: 0 0 14px; font-size: 16px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 
+/* !important: a utility class whose whole job is to unconditionally hide
+   something has to win regardless of another rule's specificity/order -
+   otherwise a later, equally-specific display rule (e.g. .options-grid's
+   own display: grid) silently overrides it. */
+.hidden { display: none !important; }
+
+.options-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
+.options-header h2 { margin: 0; }
+.toggle-label {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 13px; color: var(--muted); cursor: pointer; font-weight: normal;
+}
+.toggle-label input { width: auto; cursor: pointer; }
+
 .options-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
   gap: 16px;
 }
+
+.download-only-notice { color: var(--muted); font-size: 13px; margin: 0; }
 
 label { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--muted); }
 label small { color: #6b7684; font-weight: 400; line-height: 1.3; }
