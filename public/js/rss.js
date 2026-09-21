@@ -61,7 +61,21 @@ function filenameFromUrl(url, contentType) {
 export async function fetchEpisodeAudio(audioUrl) {
   const res = await proxyFetch(audioUrl);
   const contentType = res.headers.get("content-type") || "audio/mpeg";
+  const expectedBytes = Number(res.headers.get("x-upstream-content-length") || 0);
   const blob = await res.blob();
+
+  // A dropped connection partway through the proxy's fetch can hand back a
+  // silently truncated body with an otherwise-successful response - caught
+  // here (rather than left for ffmpeg to hit as an opaque demux/FS error
+  // much later) so the failure is immediate and the message actually says
+  // what happened and that retrying is likely to just work.
+  if (expectedBytes && blob.size < expectedBytes) {
+    throw new Error(
+      `Download was incomplete (got ${Math.round(blob.size / 1024)}KB of ${Math.round(expectedBytes / 1024)}KB) ` +
+      `- likely a transient network hiccup with the podcast host. Try converting again.`
+    );
+  }
+
   const name = filenameFromUrl(audioUrl, contentType);
   return new File([blob], name, { type: contentType });
 }

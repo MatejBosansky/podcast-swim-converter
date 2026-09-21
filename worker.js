@@ -118,6 +118,14 @@ async function handleProxy(request) {
   // the same URL (dynamic ad stitching) - caching would risk handing a
   // visitor stale or truncated audio, so this is deliberately uncached.
   headers.set("Cache-Control", "no-store");
+  // Not a real Content-Length (the body below is streamed/chunked, and its
+  // actual length can differ if the connection drops mid-transfer) - a
+  // custom header the client can compare its received byte count against,
+  // to catch a silently truncated download (confirmed in practice: a
+  // dropped connection partway through a long multi-hop CDN redirect chain
+  // handed ffmpeg a truncated file, which failed with an opaque low-level
+  // error instead of a clear, actionable one).
+  if (declaredLength) headers.set("X-Upstream-Content-Length", String(declaredLength));
 
   const body = upstream.body ? limitStream(upstream.body, MAX_BYTES) : null;
   return new Response(body, { status: 200, headers });
