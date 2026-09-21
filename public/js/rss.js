@@ -92,22 +92,22 @@ async function fetchEpisodeAudioOnce(audioUrl) {
 
 // Confirmed in practice (repeated direct tests against the production
 // proxy route): large streamed responses through /api/proxy intermittently
-// come back badly truncated - sometimes just a few hundred KB of a 50MB
-// file - even for isolated, spaced-out requests to a host that serves the
-// exact same file perfectly when fetched directly, bypassing the proxy.
-// That points at the proxy's own response streaming (likely a platform-
-// level quirk in how the Worker keeps a long-lived stream alive) rather
-// than anything about the podcast host - and a plain retry reliably
-// recovers, so retry automatically instead of making a visitor do it by
-// hand every time.
-export async function fetchEpisodeAudio(audioUrl, attempts = 4) {
+// come back badly truncated or fail outright - genuine transient hiccups
+// from the podcast host or our proxy. Retry automatically instead of making
+// a visitor do it by hand, with exponential backoff (1s, 2s, 4s, 8s) so a
+// host that's momentarily struggling gets increasing breathing room instead
+// of being hammered at a fixed interval.
+export async function fetchEpisodeAudio(audioUrl, attempts = 5) {
   let lastErr;
   for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       return await fetchEpisodeAudioOnce(audioUrl);
     } catch (err) {
       lastErr = err;
-      if (attempt < attempts) await new Promise((resolve) => setTimeout(resolve, 750));
+      if (attempt < attempts) {
+        const delay = 1000 * 2 ** (attempt - 1);
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   }
   throw new Error(`${lastErr.message} after ${attempts} attempts - the podcast host or our proxy may be having a moment. Try converting again in a bit.`);
