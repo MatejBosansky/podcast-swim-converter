@@ -300,12 +300,7 @@ export async function convert(file, options, onProgress) {
     );
   };
   const oomError = () =>
-    new Error(
-      `Ran out of browser memory converting this episode to ${options.outputFormat.toUpperCase()} - ` +
-      `long episodes decoded to an uncompressed or lossless format can need close to a gigabyte of ` +
-      `memory just for the audio data. Try mp3, m4a, opus, or ogg instead (much smaller in memory for ` +
-      `the same length), or convert on a device with more RAM.`
-    );
+    new Error("The converted file was too big for your browser to hold in memory. See the FAQ below.");
 
   const attempt = () =>
     withStallWatchdog(

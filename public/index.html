@@ -215,6 +215,10 @@
           <summary>Why did my conversion fail?</summary>
           <p>Usually a transient issue — some ad-inserted episodes serve a corrupted/truncated file on one attempt but a clean one on retry. Just try converting again.</p>
         </details>
+        <details>
+          <summary>Why does converting a long episode to WAV or FLAC fail?</summary>
+          <p>WAV and FLAC are uncompressed/lossless, so a long episode (well past an hour) can decode to close to a gigabyte of raw audio data — more than your browser will let the converter hold in memory at once. Convert to mp3, m4a, opus, or ogg instead (far smaller in memory for the same length), or try on a device with more RAM.</p>
+        </details>
       </div>
     </details>
     <a class="feedback-link" href="https://docs.google.com/forms/d/e/1FAIpQLSdXLbsUQomzwQ4qm3nDbJbk2at45-R2lJ2KxhyFTM0d-93nLQ/viewform?usp=dialog" target="_blank" rel="noopener">Report a bug or request a feature</a>
