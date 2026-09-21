@@ -50,19 +50,36 @@ not classic Pages Functions). `worker.js` is the only server-side code:
 │  runs the filter chain on     │  only  │  /api/proxy: relays a GET  │
 │  visitor's CPU)                │        │  to a https:// URL, adds  │
 │                                │◀───────│  permissive CORS headers. │
-│                                │ assets │  Everything else: falls   │
+│                                │ assets │                            │
+│                                │        │  /api/podcastindex: signs │
+│                                │  API   │  and forwards a request   │
+│                                │───────▶│  to PodcastIndex.org's    │
+│                                │  key   │  authenticated API using  │
+│                                │◀───────│  server-side credentials. │
+│                                │        │                            │
+│                                │        │  Everything else: falls   │
 │                                │        │  through to env.ASSETS    │
 │                                │        │  (serves public/ as-is).  │
 └─────────────────────────────┘        └────────────────────────────┘
 ```
 
-The proxy route exists **only** because most podcast RSS feeds, episode
-CDNs, and Apple's iTunes Lookup API don't send
+The `/api/proxy` route exists **only** because most podcast RSS feeds,
+episode CDNs, and Apple's iTunes Lookup API don't send
 `Access-Control-Allow-Origin`, so a browser can't `fetch()` them directly.
 Playing audio via `<audio src>` works fine cross-origin with no proxy —
 but re-encoding it requires the raw bytes, which needs CORS.
 
-Direct file uploads bypass the proxy entirely.
+The `/api/podcastindex` route exists for a different reason: PodcastIndex's
+API isn't CORS-blocked, it's *authenticated* — every request needs a signed
+`Authorization` header (`sha1(apiKey + apiSecret + unixTime)`), and that
+secret can't be shipped to the browser the way Apple's keyless API can be
+called directly. This route holds the credentials as Worker secrets (see
+[Deploying](#deploying)) and signs on the visitor's behalf, forwarding only
+the specific endpoints the app actually uses (`search/byterm`,
+`podcasts/byfeedid`, `episodes/byid` — see `PODCASTINDEX_ALLOWED_ENDPOINTS`
+in `worker.js`).
+
+Direct file uploads bypass both proxy routes entirely.
 
 ## Running locally
 
@@ -70,8 +87,17 @@ Direct file uploads bypass the proxy entirely.
 npm run dev
 ```
 
-This runs `wrangler dev`, serving `public/` and the `/api/proxy` route
-together at `http://localhost:8788`.
+This runs `wrangler dev`, serving `public/` and the `/api/proxy` and
+`/api/podcastindex` routes together at `http://localhost:8788`.
+
+The PodcastIndex tab needs API credentials to work locally (free, register
+at [api.podcastindex.org](https://api.podcastindex.org/)). Copy
+`.dev.vars.example` to `.dev.vars` and fill in your key/secret —
+`.dev.vars` is git-ignored and `wrangler dev` picks it up automatically.
+**Quote both values** (`KEY="..."`) - the secret can contain `#`, which an
+unquoted `.dev.vars` line would otherwise truncate as a comment. Without
+this file, every other tab still works; only the PodcastIndex tab returns
+"PodcastIndex isn't configured on this deployment."
 
 ## Deploying
 
@@ -85,10 +111,24 @@ npm run deploy
 ```
 
 Wrangler prints the public `*.workers.dev` URL (or your attached custom
-domain). No environment variables or secrets are required — there's no
-password gate here because there's no server compute to protect; the proxy
-route only relays bytes and is scoped down (see comments in `worker.js`) to
-make it a poor target for abuse as a general-purpose open proxy.
+domain). The `/api/proxy` route needs no secrets — there's no password gate
+here because there's no server compute to protect; it only relays bytes and
+is scoped down (see comments in `worker.js`) to make it a poor target for
+abuse as a general-purpose open proxy.
+
+The PodcastIndex tab does need its credentials set as **Worker secrets** on
+the deployed Worker (separately from `.dev.vars`, which only covers local
+`wrangler dev` - these don't carry over to production on their own):
+
+```bash
+npx wrangler secret put PODCASTINDEX_API_KEY
+npx wrangler secret put PODCASTINDEX_API_SECRET
+```
+
+Each prompts for the value interactively (nothing to type on the command
+line itself, so it never ends up in shell history). Run once; Cloudflare
+keeps the secret across future deploys. Without this, the site still
+deploys and works fine - only the PodcastIndex tab is affected.
 
 ## Limitations
 
@@ -121,40 +161,51 @@ rebuild. If you need a YouTube episode converted: download the audio
 yourself (respecting YouTube's Terms of Service — only content you have the
 right to use) and use the **Upload files** tab.
 
-## Why only iTunes/Apple Podcasts links, no Spotify or Pocket Casts
+## Why Apple Podcasts and PodcastIndex, no Spotify or Pocket Casts
 
 Earlier versions had separate Spotify and Pocket Casts tabs, but both
 worked the same way under the hood: read the show's title from that
 platform's public metadata (Spotify's oEmbed endpoint, or Pocket Casts'
-share-page `og:title`), then fuzzy-search the open iTunes Podcast directory
-for a matching RSS feed. That title-matching step is inherently guesswork —
-it broke on episode titles with unusual separators, could return the wrong
-show, or find nothing at all — and added no real capability over pasting an
-Apple Podcasts link directly.
+share-page `og:title`), then fuzzy-search an open podcast directory for a
+matching RSS feed. That title-matching step is inherently guesswork — it
+broke on episode titles with unusual separators, could return the wrong
+show, or find nothing at all.
 
-An Apple Podcasts/iTunes URL already contains the show's exact catalog ID
-(`.../podcast/<slug>/id1234567890`), so the iTunes tab skips title-matching
-entirely and does a direct, exact lookup against Apple's public Lookup API.
+The two tabs that exist instead both skip title-matching entirely, because
+both let you paste a link that already carries the show's (and, for an
+episode link, the episode's) exact catalog ID:
+
+- **Apple Podcasts** — an `.../podcast/<slug>/id1234567890` URL, resolved
+  against Apple's public Lookup/Search API (no credentials needed).
+- **PodcastIndex** — a `podcastindex.org/podcast/<feedId>` (optionally
+  `?episode=<episodeId>`) URL, resolved against PodcastIndex.org's open API
+  (needs a free API key - see [Deploying](#deploying)). Unlike Apple's API,
+  PodcastIndex can look up literally any episode by ID directly, with no
+  "recent episodes only" window, and it indexes many self-hosted and
+  independent feeds Apple's directory doesn't carry.
+
 If you only have a Spotify or Pocket Casts link, search for the same show's
-name on [podcasts.apple.com](https://podcasts.apple.com) or in the Apple
-Podcasts app and paste that link instead — Apple's directory covers nearly
-every publicly-distributed podcast (this tool never accesses Spotify's
-DRM-protected audio streams regardless, so Spotify-exclusive shows were
-never convertible here either way).
+name in either tab, or find it on [podcasts.apple.com](https://podcasts.apple.com)
+or [podcastindex.org](https://podcastindex.org) directly and paste that link
+instead (this tool never accesses Spotify's DRM-protected audio streams
+regardless, so Spotify-exclusive shows were never convertible here either
+way).
 
 ## Project layout
 
 ```
-worker.js                    The one server-side piece: a scoped-down CORS proxy,
-                              plus the static-assets fallback for everything else
-wrangler.toml                 Cloudflare Worker + assets binding config
-public/index.html             App shell + UI
-public/css/style.css           Styling
-public/js/filters.js           ffmpeg filter-chain builder (ported from core/audio.py)
+worker.js                       Server-side: the CORS proxy, the signed PodcastIndex
+                                 proxy, and the static-assets fallback for everything else
+wrangler.toml                   Cloudflare Worker + assets binding config
+.dev.vars.example               Template for local PodcastIndex credentials (copy to .dev.vars)
+public/index.html               App shell + UI
+public/css/style.css            Styling
+public/js/filters.js            ffmpeg filter-chain builder (ported from core/audio.py)
 public/js/converter.js          Loads ffmpeg.wasm from CDN, runs conversions
 public/js/rss.js                RSS fetch (via proxy) + episode parsing
-public/js/itunes-lookup.js      Apple Podcasts URL (exact) or name search -> RSS feed (iTunes tab)
-public/js/proxy-client.js       Client helper for calling the proxy route
+public/js/itunes-lookup.js      Apple Podcasts URL (exact) or name search -> RSS feed
+public/js/podcastindex-lookup.js  Same, against PodcastIndex.org via /api/podcastindex
+public/js/proxy-client.js       Client helper for calling the /api/proxy route
 public/js/app.js                UI wiring, job queue
 public/_headers                 COOP/COEP headers (enables multi-threaded ffmpeg.wasm)
 ```

@@ -131,6 +131,79 @@ async function handleProxy(request) {
   return new Response(body, { status: 200, headers });
 }
 
+// PodcastIndex.org's API (the second provider in the "search a show by
+// name/link" flow, alongside Apple's) requires a signed request per call -
+// Authorization: sha1(apiKey + apiSecret + unixTime), plus the key and date
+// as separate headers. That secret can't be shipped to the browser (unlike
+// Apple's Search/Lookup API, which is public and keyless), so this route
+// holds the credentials server-side (as Worker secrets - see README) and
+// signs on the client's behalf, forwarding only the specific endpoints the
+// app actually uses.
+const PODCASTINDEX_BASE = "https://api.podcastindex.org/api/1.0";
+const PODCASTINDEX_ALLOWED_ENDPOINTS = new Set(["search/byterm", "podcasts/byfeedid", "episodes/byid"]);
+
+async function sha1Hex(input) {
+  const bytes = new TextEncoder().encode(input);
+  const digest = await crypto.subtle.digest("SHA-1", bytes);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+async function handlePodcastIndex(request, env) {
+  const secFetchSite = request.headers.get("Sec-Fetch-Site");
+  if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
+    return jsonError("This endpoint only serves requests from the app itself.", 403);
+  }
+
+  if (!env.PODCASTINDEX_API_KEY || !env.PODCASTINDEX_API_SECRET) {
+    return jsonError("PodcastIndex isn't configured on this deployment.", 501);
+  }
+
+  const reqUrl = new URL(request.url);
+  const endpoint = reqUrl.searchParams.get("endpoint") || "";
+  if (!PODCASTINDEX_ALLOWED_ENDPOINTS.has(endpoint)) {
+    return jsonError("Unsupported PodcastIndex endpoint.", 400);
+  }
+
+  const params = new URLSearchParams(reqUrl.searchParams);
+  params.delete("endpoint");
+  const target = `${PODCASTINDEX_BASE}/${endpoint}?${params.toString()}`;
+
+  const authDate = Math.floor(Date.now() / 1000).toString();
+  const authHeader = await sha1Hex(env.PODCASTINDEX_API_KEY + env.PODCASTINDEX_API_SECRET + authDate);
+
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+  let upstream;
+  try {
+    upstream = await fetch(target, {
+      headers: {
+        "User-Agent": USER_AGENT,
+        "X-Auth-Key": env.PODCASTINDEX_API_KEY,
+        "X-Auth-Date": authDate,
+        Authorization: authHeader,
+      },
+      signal: controller.signal,
+    });
+  } catch (err) {
+    return jsonError(`Could not reach PodcastIndex (${err.message}).`, 502);
+  } finally {
+    clearTimeout(timeout);
+  }
+
+  const body = await upstream.text();
+  return new Response(body, {
+    status: upstream.status,
+    headers: {
+      "Content-Type": "application/json",
+      "Access-Control-Allow-Origin": "*",
+      "Cache-Control": "no-store",
+    },
+  });
+}
+
 // Lets the site show when it was last deployed (see public/js/app.js), so a
 // visitor - or a developer testing after a push - can tell whether they're
 // looking at a stale cached copy. CF_VERSION_METADATA is Cloudflare's own
@@ -155,6 +228,11 @@ export default {
 
     if (url.pathname === "/api/proxy") {
       if (request.method === "GET") return handleProxy(request);
+      return jsonError("Method not allowed.", 405);
+    }
+
+    if (url.pathname === "/api/podcastindex") {
+      if (request.method === "GET") return handlePodcastIndex(request, env);
       return jsonError("Method not allowed.", 405);
     }
 

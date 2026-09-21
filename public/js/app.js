@@ -1,6 +1,7 @@
 import { convert, preloadEngine } from "./converter.js";
 import { listRssEpisodes, fetchEpisodeAudio } from "./rss.js";
 import { resolveItunesInput, looksLikeUrl } from "./itunes-lookup.js";
+import { resolvePodcastIndexInput, looksLikeUrl as piLooksLikeUrl } from "./podcastindex-lookup.js";
 
 // ---- Tabs -----------------------------------------------------------------
 
@@ -274,13 +275,12 @@ document.getElementById("rss-list-btn").addEventListener("click", () => {
   listAndRenderEpisodes(url, { statusEl: rssStatus, episodesEl: rssEpisodesEl });
 });
 
-// ---- iTunes tab -------------------------------------------------------
+// ---- Search tabs (Apple Podcasts, PodcastIndex) --------------------------
+//
+// Both tabs share this rendering/wiring code and differ only in which
+// resolver module they call - see wireSmartSearchTab below.
 
-const itunesStatusEl = document.getElementById("itunes-status");
-const itunesCandidatesEl = document.getElementById("itunes-candidates");
-const itunesEpisodesEl = document.getElementById("itunes-episodes");
-
-function renderCandidates(container, candidates) {
+function renderCandidates(container, candidates, { statusEl, episodesEl }) {
   container.innerHTML = "";
   for (const candidate of candidates) {
     const row = document.createElement("div");
@@ -293,11 +293,16 @@ function renderCandidates(container, candidates) {
       const art = document.createElement("img");
       art.className = "art";
       // The page's COEP: require-corp header (needed for multi-threaded
-      // ffmpeg.wasm) blocks cross-origin images unless they opt in via
-      // CORP or a successful CORS fetch - Apple's artwork CDN sends
-      // Access-Control-Allow-Origin but no CORP header, so this needs
-      // an explicit CORS-mode request to satisfy COEP.
+      // ffmpeg.wasm) blocks any cross-origin image unless its host sends
+      // either a CORP header or a successful CORS response - Apple's
+      // artwork CDN happens to send the latter, but PodcastIndex shows are
+      // scattered across many different hosts' own artwork CDNs (Spreaker,
+      // Buzzsprout, etc.) with inconsistent CORS support, so this is a
+      // per-show coin flip we can't control. Hide the element on failure
+      // rather than leave a broken-image icon - the title/button alone is
+      // still fully usable.
       art.crossOrigin = "anonymous";
+      art.addEventListener("error", () => art.remove());
       art.src = candidate.artwork;
       art.alt = "";
       left.appendChild(art);
@@ -312,9 +317,9 @@ function renderCandidates(container, candidates) {
     btn.textContent = "Browse episodes";
     btn.addEventListener("click", () => {
       // The RSS feed behind a show is an implementation detail - list its
-      // episodes right here instead of sending the visitor to the RSS tab.
+      // episodes right here instead of sending the visitor to another tab.
       container.innerHTML = "";
-      listAndRenderEpisodes(candidate.feedUrl, { statusEl: itunesStatusEl, episodesEl: itunesEpisodesEl });
+      listAndRenderEpisodes(candidate.feedUrl, { statusEl, episodesEl });
     });
 
     row.appendChild(left);
@@ -325,8 +330,10 @@ function renderCandidates(container, candidates) {
 
 // Returns the resolve function itself so callers besides the button (e.g. a
 // live-search debounce on the input) can trigger the same lookup-or-search
-// flow and get the same status/candidate rendering.
-function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesEl, resolve, noMatchHint }) {
+// flow and get the same status/candidate rendering. Shared by every
+// "smart input" tab (Apple Podcasts, PodcastIndex) - they differ only in
+// which resolver function they call and how they word the edge-case hints.
+function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesEl, resolve, noMatchHint, episodeNotFoundHint }) {
   const statusEl = document.getElementById(statusId);
   const candidatesContainer = document.getElementById(candidatesEl);
   const episodesContainer = episodesEl && document.getElementById(episodesEl);
@@ -352,10 +359,10 @@ function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesE
       setStatus(
         statusEl,
         episodeNotFound
-          ? `Couldn't find that specific episode (Apple only exposes a show's ~200 most recent episodes) — showing "${title}"'s recent episodes instead:`
+          ? `${episodeNotFoundHint} — showing "${title}"'s recent episodes instead:`
           : `Matches for "${title}":`
       );
-      renderCandidates(candidatesContainer, candidates);
+      renderCandidates(candidatesContainer, candidates, { statusEl, episodesEl: episodesContainer });
     } catch (err) {
       setStatus(statusEl, err.message || String(err), "error");
     }
@@ -369,44 +376,75 @@ function wireLinkResolver({ buttonId, inputId, statusId, candidatesEl, episodesE
   return runResolve;
 }
 
-const runItunesResolve = wireLinkResolver({
-  buttonId: "itunes-btn",
+// Wires a full "smart input" tab: a plain name live-searches (debounced) as
+// you type, while a pasted URL waits for the explicit button/Enter -
+// live-searching on every keystroke of a URL would just be a string that
+// can't match anything until it's complete anyway.
+function wireSmartSearchTab({ inputId, buttonId, statusId, candidatesEl, episodesEl, resolveInput, isUrl, noMatchHint, episodeNotFoundHint }) {
+  const runResolve = wireLinkResolver({
+    buttonId, inputId, statusId, candidatesEl, episodesEl,
+    resolve: resolveInput,
+    noMatchHint,
+    episodeNotFoundHint,
+  });
+
+  const input = document.getElementById(inputId);
+  const statusEl = document.getElementById(statusId);
+  const candidatesContainer = document.getElementById(candidatesEl);
+  const episodesContainer = document.getElementById(episodesEl);
+  let searchTimer = null;
+
+  input.addEventListener("input", () => {
+    const value = input.value.trim();
+    clearTimeout(searchTimer);
+    if (isUrl(value) || value.length < 2) {
+      setStatus(statusEl, "");
+      candidatesContainer.innerHTML = "";
+      episodesContainer.innerHTML = "";
+      return;
+    }
+    searchTimer = setTimeout(() => runResolve(value), 350);
+  });
+
+  input.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    e.preventDefault();
+    clearTimeout(searchTimer);
+    const value = input.value.trim();
+    if (value) runResolve(value);
+  });
+}
+
+wireSmartSearchTab({
   inputId: "itunes-url",
+  buttonId: "itunes-btn",
   statusId: "itunes-status",
   candidatesEl: "itunes-candidates",
   episodesEl: "itunes-episodes",
-  resolve: resolveItunesInput,
+  resolveInput: resolveItunesInput,
+  isUrl: looksLikeUrl,
   noMatchHint: (value) =>
     looksLikeUrl(value)
       ? "that catalog entry may not have a public RSS feed listed."
       : "try a different search term.",
+  episodeNotFoundHint: "Couldn't find that specific episode (Apple only exposes a show's ~200 most recent episodes)",
 });
 
-// The smart input: a plain show name live-searches (debounced) as you type,
-// while a pasted URL waits for the explicit button/Enter - live-searching
-// on every keystroke of a URL would just be a string that can't match
-// anything until it's complete anyway.
-const itunesInput = document.getElementById("itunes-url");
-let itunesSearchTimer = null;
+// ---- PodcastIndex tab ---------------------------------------------------
 
-itunesInput.addEventListener("input", () => {
-  const value = itunesInput.value.trim();
-  clearTimeout(itunesSearchTimer);
-  if (looksLikeUrl(value) || value.length < 2) {
-    setStatus(itunesStatusEl, "");
-    itunesCandidatesEl.innerHTML = "";
-    itunesEpisodesEl.innerHTML = "";
-    return;
-  }
-  itunesSearchTimer = setTimeout(() => runItunesResolve(value), 350);
-});
-
-itunesInput.addEventListener("keydown", (e) => {
-  if (e.key !== "Enter") return;
-  e.preventDefault();
-  clearTimeout(itunesSearchTimer);
-  const value = itunesInput.value.trim();
-  if (value) runItunesResolve(value);
+wireSmartSearchTab({
+  inputId: "pi-url",
+  buttonId: "pi-btn",
+  statusId: "pi-status",
+  candidatesEl: "pi-candidates",
+  episodesEl: "pi-episodes",
+  resolveInput: resolvePodcastIndexInput,
+  isUrl: piLooksLikeUrl,
+  noMatchHint: (value) =>
+    piLooksLikeUrl(value)
+      ? "that catalog entry may not have a public RSS feed listed."
+      : "try a different search term.",
+  episodeNotFoundHint: "Couldn't find that specific episode",
 });
 
 // ---- Warm up the wasm engine once the page is idle -------------------

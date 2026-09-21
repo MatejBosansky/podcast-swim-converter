@@ -99,6 +99,7 @@
   <section class="card">
     <div class="tabs">
       <button class="tab-btn active" data-tab="itunes">Apple Podcasts</button>
+      <button class="tab-btn" data-tab="podcastindex">PodcastIndex</button>
       <button class="tab-btn" data-tab="upload">Upload files</button>
       <button class="tab-btn" data-tab="rss">Podcast RSS</button>
     </div>
@@ -115,6 +116,20 @@
       <div id="itunes-status"></div>
       <div id="itunes-candidates"></div>
       <div id="itunes-episodes"></div>
+    </div>
+
+    <div class="tab-panel hidden" id="tab-podcastindex">
+      <p class="notice">
+        Type a podcast's name to search
+        <a href="https://podcastindex.org" target="_blank" rel="noopener">PodcastIndex.org</a>'s
+        open directory as you type, or paste a link to its show or episode
+        page for an exact match. Shows the latest 25 episodes.
+      </p>
+      <input type="text" id="pi-url" placeholder="Podcast name, or a PodcastIndex.org link">
+      <button id="pi-btn">Search</button>
+      <div id="pi-status"></div>
+      <div id="pi-candidates"></div>
+      <div id="pi-episodes"></div>
     </div>
 
     <div class="tab-panel hidden" id="tab-upload">
