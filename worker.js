@@ -148,6 +148,46 @@ async function sha1Hex(input) {
     .join("");
 }
 
+// Protects the single shared PodcastIndex credential above from getting
+// throttled or flagged during a traffic spike (e.g. this site being
+// promoted) - every visitor's request authenticates to PodcastIndex as the
+// same "us", so a spike looks to them like one client suddenly making an
+// anomalous number of requests. Counter state lives in a Workers KV
+// namespace (RATE_LIMIT_KV - see README), not in-Worker memory, since a
+// Worker's own memory isn't shared or reliable across its many concurrent,
+// ephemeral invocations spread across Cloudflare's edge.
+//
+// KV's free tier caps at 1,000 writes/day and 1 write/second to the same
+// key - a busy day could exhaust the former, and a genuine burst can hit
+// the latter (every visitor shares the same global-counter key within a
+// window). Both are handled by failing OPEN: any KV error just means this
+// particular request isn't counted, not that it's blocked - worst case,
+// protection quietly lapses for the rest of the window instead of the
+// PodcastIndex tab breaking for every visitor. A soft, best-effort circuit
+// breaker, not exact enforcement, which is the right trade for what this
+// protects against. RATE_LIMIT_KV is also optional (checked below) so this
+// ships safely before the namespace is even set up - see README.
+const RATE_LIMIT_PER_IP_PER_MINUTE = 30;
+const RATE_LIMIT_GLOBAL_PER_HOUR = 1000;
+
+async function checkRateLimit(kv, keyPrefix, limit, windowSeconds) {
+  // The bucket number baked into the key is what actually defines the
+  // window (a fresh key per window, so a burst can't hold one key's TTL
+  // open forever) - expirationTtl below is just eventual cleanup.
+  const bucket = Math.floor(Date.now() / 1000 / windowSeconds);
+  const key = `${keyPrefix}:${bucket}`;
+  try {
+    const raw = await kv.get(key);
+    const count = raw ? parseInt(raw, 10) : 0;
+    if (count >= limit) return false;
+    await kv.put(key, String(count + 1), { expirationTtl: windowSeconds * 2 });
+    return true;
+  } catch (err) {
+    console.warn("[rate limit] KV error, failing open:", err.message);
+    return true;
+  }
+}
+
 async function handlePodcastIndex(request, env) {
   const secFetchSite = request.headers.get("Sec-Fetch-Site");
   if (secFetchSite && secFetchSite !== "same-origin" && secFetchSite !== "none") {
@@ -156,6 +196,20 @@ async function handlePodcastIndex(request, env) {
 
   if (!env.PODCASTINDEX_API_KEY || !env.PODCASTINDEX_API_SECRET) {
     return jsonError("PodcastIndex isn't configured on this deployment.", 501);
+  }
+
+  if (env.RATE_LIMIT_KV) {
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const [underIpLimit, underGlobalLimit] = await Promise.all([
+      checkRateLimit(env.RATE_LIMIT_KV, `pi:ip:${ip}`, RATE_LIMIT_PER_IP_PER_MINUTE, 60),
+      checkRateLimit(env.RATE_LIMIT_KV, "pi:global", RATE_LIMIT_GLOBAL_PER_HOUR, 3600),
+    ]);
+    if (!underIpLimit) {
+      return jsonError("Too many PodcastIndex searches from your network - wait a minute and try again.", 429);
+    }
+    if (!underGlobalLimit) {
+      return jsonError("PodcastIndex search is temporarily busy - try again in a few minutes.", 429);
+    }
   }
 
   const reqUrl = new URL(request.url);
