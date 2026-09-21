@@ -26,10 +26,21 @@ export const MAX_INPUT_BYTES = 1.5 * 1024 * 1024 * 1024;
 // depth against whatever unknown failure mode shows up next). On timeout:
 // kill the stuck engine and retry once on the single-threaded core, in case
 // the stall is specific to the multi-threaded build.
-// Floor covers small/stuck files fast; the per-MB allowance keeps genuinely
-// long, slow (e.g. old-phone) conversions from being killed prematurely.
-const WATCHDOG_FLOOR_MS = 2 * 60 * 1000;
-const WATCHDOG_MS_PER_MB = 4000;
+//
+// This watches for an actual STALL (no progress reported for this long),
+// not total run time - a fixed total-time deadline sized off input file
+// size alone doesn't account for device speed or how CPU-heavy the chosen
+// format/preset is (confirmed in practice: an old Windows laptop in Edge,
+// doing an hour-long episode to FLAC with DSP filters, legitimately needs
+// far longer than a size-based budget would allow, especially once it
+// falls back to the single-threaded core - which is slower, not stuck).
+// A conversion making steady progress, however slow, never trips this;
+// only a genuinely dead engine does.
+const STALL_TIMEOUT_MS = 2 * 60 * 1000;
+// Extra backstop in case something reports fake/incremental progress
+// forever without ever finishing - generous enough not to cut off a real
+// slow device, just to bound the absolute worst case.
+const MAX_TOTAL_MS = 60 * 60 * 1000;
 
 // Every browser on iOS/iPadOS (Safari, Chrome, Firefox, Edge alike) is
 // required to run on Apple's WebKit engine, and that engine's WASM
@@ -59,12 +70,46 @@ export function isCrossOriginIsolated() {
   return typeof self !== "undefined" && self.crossOriginIsolated === true;
 }
 
-function withTimeout(promise, ms) {
+// Runs the promise `runFactory` produces (handed a `resetStall` callback to
+// call on each unit of progress), killing it if `stallMs` passes without a
+// reset, or if `maxMs` total elapses regardless of activity.
+function withStallWatchdog(runFactory, { stallMs, maxMs }) {
   return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new TimeoutError(`Timed out after ${ms}ms`)), ms);
-    promise.then(
-      (value) => { clearTimeout(timer); resolve(value); },
-      (err) => { clearTimeout(timer); reject(err); }
+    let stallTimer;
+    let settled = false;
+
+    const fail = (message) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(stallTimer);
+      clearTimeout(maxTimer);
+      reject(new TimeoutError(message));
+    };
+
+    const resetStall = () => {
+      if (settled) return;
+      clearTimeout(stallTimer);
+      stallTimer = setTimeout(() => fail(`No progress for ${Math.round(stallMs / 1000)}s`), stallMs);
+    };
+
+    const maxTimer = setTimeout(() => fail(`Exceeded the ${Math.round(maxMs / 60000)}-minute absolute limit`), maxMs);
+    resetStall();
+
+    runFactory(resetStall).then(
+      (value) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stallTimer);
+        clearTimeout(maxTimer);
+        resolve(value);
+      },
+      (err) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(stallTimer);
+        clearTimeout(maxTimer);
+        reject(err);
+      }
     );
   });
 }
@@ -194,8 +239,6 @@ export async function convert(file, options, onProgress) {
     );
   }
 
-  const timeoutMs = Math.max(WATCHDOG_FLOOR_MS, (file.size / (1024 * 1024)) * WATCHDOG_MS_PER_MB);
-
   // Besides a stall (TimeoutError), the multi-threaded core can also hard-
   // crash outright with a WASM trap (WebAssembly.RuntimeError) - confirmed
   // on iOS WebKit, see isIOS() above. Both failure modes get the same
@@ -204,25 +247,36 @@ export async function convert(file, options, onProgress) {
     err instanceof TimeoutError ||
     (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError);
 
+  const attempt = () =>
+    withStallWatchdog(
+      (resetStall) =>
+        runConversion(file, options, (p) => {
+          resetStall();
+          if (onProgress) onProgress(p);
+        }),
+      { stallMs: STALL_TIMEOUT_MS, maxMs: MAX_TOTAL_MS }
+    );
+
   try {
-    return await withTimeout(runConversion(file, options, onProgress), timeoutMs);
+    return await attempt();
   } catch (err) {
     if (!isRetryable(err)) throw err;
 
     const reason = err instanceof TimeoutError
-      ? `stalled past ${Math.round(timeoutMs / 1000)}s - likely a multi-threaded ffmpeg.wasm deadlock`
+      ? `stalled (${err.message}) - likely a multi-threaded ffmpeg.wasm deadlock`
       : `crashed (${err.message}) - likely a multi-threaded ffmpeg.wasm/engine incompatibility`;
     console.warn(`[converter] conversion ${reason}. Killing the engine and retrying once on the single-threaded core.`);
     forceSingleThreaded = true;
     await resetEngine();
 
     try {
-      return await withTimeout(runConversion(file, options, onProgress), timeoutMs);
+      return await attempt();
     } catch (retryErr) {
       if (retryErr instanceof TimeoutError) {
         throw new Error(
-          "Conversion timed out twice, including a single-threaded retry. This file may have a format " +
-          "issue the engine can't handle (podcast ad-insertion CDNs sometimes serve malformed audio)."
+          "Conversion stalled twice, including on a single-threaded retry, with no progress happening " +
+          "either time. This file may have a format issue the engine can't handle (podcast ad-insertion " +
+          "CDNs sometimes serve malformed audio)."
         );
       }
       throw retryErr;
