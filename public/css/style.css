@@ -155,6 +155,8 @@ footer a { color: var(--accent); }
   color: var(--muted); cursor: pointer;
 }
 .faq > details > summary:hover { color: var(--text); }
+.feedback-link { display: inline-block; margin-top: 10px; font-size: 12px; color: var(--muted); text-decoration: underline; }
+.feedback-link:hover { color: var(--text); }
 .faq-body { margin-top: 10px; }
 .faq-body details { border-top: 1px solid var(--border); padding: 8px 0; }
 .faq-body summary { cursor: pointer; font-size: 13px; color: var(--muted); }
