@@ -13,6 +13,6 @@
   <path d="M 256 90 L 256 295" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round"/>
   <path d="M 196 235 L 256 295 L 316 235" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
   
-  <!-- Base Tray -->
-  <path d="M 180 380 L 332 380" stroke="#38BDF8" stroke-width="36" stroke-linecap="round"/>
+  <!-- Water Wave -->
+  <path d="M 130 385 Q 155 355 180 385 T 230 385 T 280 385 T 330 385 T 380 385" fill="none" stroke="#38BDF8" stroke-width="36" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>
