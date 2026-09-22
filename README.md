@@ -130,25 +130,6 @@ line itself, so it never ends up in shell history). Run once; Cloudflare
 keeps the secret across future deploys. Without this, the site still
 deploys and works fine - only the PodcastIndex tab is affected.
 
-The PodcastIndex route is also rate-limited (protects the shared credential
-above from a traffic spike getting it flagged/throttled by PodcastIndex -
-see comments above `handlePodcastIndex` in `worker.js`), which needs a
-Workers KV namespace bound as `RATE_LIMIT_KV`. This binding is optional -
-without it, the site deploys and works fine with no rate limiting, same as
-above. Set it up once, in the Cloudflare dashboard (not `wrangler.toml` -
-this project's Git-connected deploys have been observed to not reliably
-carry over config that only lives in `wrangler.toml`/CLI, the same reason
-the secrets above are set via `wrangler secret put` rather than committed):
-
-1. **Workers & Pages → KV** (left sidebar) → **Create namespace**. Name it
-   anything, e.g. `podcast-swim-rate-limit`.
-2. **Workers & Pages** → this Worker → **Settings → Bindings → Add binding
-   → KV Namespace**.
-3. Variable name: `RATE_LIMIT_KV` (must match exactly - this is what
-   `worker.js` reads). Namespace: the one from step 1.
-4. **Save and deploy** (this redeploys the Worker with the new binding
-   attached - no code change needed).
-
 ## Limitations
 
 - **File size**: ffmpeg.wasm's WebAssembly heap tops out around 2GB total
