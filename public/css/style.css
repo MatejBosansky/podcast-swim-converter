@@ -27,7 +27,8 @@ body {
 }
 
 .header-top { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 12px; }
-header h1 { margin: 0 0 6px; font-size: 28px; }
+header h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 6px; font-size: 28px; }
+.title-icon { width: 1em; height: 1em; flex-shrink: 0; border-radius: 5px; }
 .support { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .support-text { font-size: 13px; color: var(--muted); }
 .bmc-link {
