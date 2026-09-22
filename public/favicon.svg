@@ -1,15 +1,15 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
   <rect width="512" height="512" rx="120" fill="#0F172A" />
   
-  <!-- Outer Podcast Signal Arcs -->
-  <path d="M 150 124 A 150 150 0 0 0 150 336" fill="none" stroke="#38BDF8" stroke-width="36" stroke-linecap="round"/>
-  <path d="M 362 124 A 150 150 0 0 1 362 336" fill="none" stroke="#38BDF8" stroke-width="36" stroke-linecap="round"/>
+  <!-- Outer Podcast Signal Arcs (Expanded) -->
+  <path d="M 110 100 A 180 180 0 0 0 110 360" fill="none" stroke="#38BDF8" stroke-width="36" stroke-linecap="round"/>
+  <path d="M 402 100 A 180 180 0 0 1 402 360" fill="none" stroke="#38BDF8" stroke-width="36" stroke-linecap="round"/>
   
-  <!-- Inner Podcast Signal Arcs -->
-  <path d="M 192 167 A 90 90 0 0 0 192 293" fill="none" stroke="#38BDF8" stroke-width="30" stroke-linecap="round"/>
-  <path d="M 320 167 A 90 90 0 0 1 320 293" fill="none" stroke="#38BDF8" stroke-width="30" stroke-linecap="round"/>
+  <!-- Inner Podcast Signal Arcs (Expanded) -->
+  <path d="M 165 145 A 120 120 0 0 0 165 315" fill="none" stroke="#38BDF8" stroke-width="30" stroke-linecap="round"/>
+  <path d="M 347 145 A 120 120 0 0 1 347 315" fill="none" stroke="#38BDF8" stroke-width="30" stroke-linecap="round"/>
 
-  <!-- Download Arrow -->
+  <!-- Download Arrow (Original Size Restored) -->
   <path d="M 256 90 L 256 295" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round"/>
   <path d="M 196 235 L 256 295 L 316 235" fill="none" stroke="#FFFFFF" stroke-width="38" stroke-linecap="round" stroke-linejoin="round"/>
   
