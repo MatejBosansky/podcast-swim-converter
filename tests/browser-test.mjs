@@ -169,22 +169,29 @@ async function queueShortest(page, episodesId, count, opts, used) {
 
 async function waitForQueue(page, name) {
   const start = Date.now();
-  let lastLine = "";
+  let lastCount = "";
+  let lastPrint = 0;
   while (Date.now() - start < QUEUE_TIMEOUT_MS) {
-    const { busy, done, failed, total } = await page.evaluate(() => {
-      const badges = [...document.querySelectorAll("#jobs-body .badge")];
+    const { busy, done, failed, total, current } = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll("#jobs-body tr")];
+      const badges = rows.map((tr) => tr.querySelector(".badge"));
       const count = (cls) => badges.filter((b) => b.classList.contains(cls)).length;
+      const active = rows.find((tr) => tr.querySelector(".badge-downloading, .badge-processing"));
       return {
         busy: badges.some((b) => /badge-(queued|downloading|processing)/.test(b.className)),
         done: count("badge-done"),
         failed: count("badge-error"),
         total: badges.length,
+        current: active ? `${active.querySelector(".badge").textContent} (${active.cells[0].textContent.slice(0, 40)})` : "",
       };
     });
-    const line = `  ${name}: ${done + failed}/${total} finished${failed ? `, ${failed} failed` : ""}`;
-    if (line !== lastLine) {
-      console.log(line);
-      lastLine = line;
+    // A line whenever a job finishes, and at least every 30s otherwise - one
+    // long conversion on a phone can take minutes and would look frozen.
+    const countText = `${done + failed}/${total} finished${failed ? `, ${failed} failed` : ""}`;
+    if (countText !== lastCount || Date.now() - lastPrint >= 30000) {
+      console.log(`  ${name}: ${countText}${current ? ` | now: ${current}` : ""}`);
+      lastCount = countText;
+      lastPrint = Date.now();
     }
     if (!busy) return true;
     await sleep(3000);
