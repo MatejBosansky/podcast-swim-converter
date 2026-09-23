@@ -48,7 +48,7 @@ not classic Pages Functions). `worker.js` is the only server-side code:
 │  index.html / css / js        │───────▶│   free tier)               │
 │  ffmpeg.wasm (loaded from CDN,│ proxy  │                            │
 │  runs the filter chain on     │  only  │  /api/proxy: relays a GET  │
-│  visitor's CPU)                │        │  to a https:// URL, adds  │
+│  visitor's CPU)                │        │  to an http(s) URL, adds  │
 │                                │◀───────│  permissive CORS headers. │
 │                                │ assets │                            │
 │                                │        │  /api/podcastindex: signs │

@@ -63,8 +63,11 @@ async function handleProxy(request) {
     return jsonError("That is not a valid URL.", 400);
   }
 
-  if (parsed.protocol !== "https:") {
-    return jsonError("Only https:// URLs are supported.", 400);
+  // Plain http is allowed: some major feeds still use it (every BBC podcast's
+  // enclosures are http://), and upstream redirects to http were already
+  // followed anyway - even BBC's https links redirect to an http CDN.
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return jsonError("Only http(s) URLs are supported.", 400);
   }
   if (isBlockedHost(parsed.hostname)) {
     return jsonError("That host is not allowed.", 400);
