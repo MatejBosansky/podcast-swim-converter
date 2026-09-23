@@ -90,6 +90,17 @@ async function fetchEpisodeAudioOnce(audioUrl) {
   return new File([blob], name, { type: contentType });
 }
 
+// Errors a retry can't fix: our proxy refusing the request itself (4xx), or
+// the podcast host answering with a client error like 404 (the proxy reports
+// that as a 502 "That URL returned HTTP 404."). Retrying those just made the
+// visitor wait ~15s for a misleading "try again in a bit".
+function isPermanentFailure(err) {
+  if (err.status >= 400 && err.status < 500) return true;
+  const upstream = /returned HTTP (\d{3})/.exec(err.message);
+  const code = upstream && Number(upstream[1]);
+  return Boolean(code && code >= 400 && code < 500 && code !== 408 && code !== 429);
+}
+
 // Confirmed in practice (repeated direct tests against the production
 // proxy route): large streamed responses through /api/proxy intermittently
 // come back badly truncated or fail outright - genuine transient hiccups
@@ -103,6 +114,7 @@ export async function fetchEpisodeAudio(audioUrl, attempts = 5) {
     try {
       return await fetchEpisodeAudioOnce(audioUrl);
     } catch (err) {
+      if (isPermanentFailure(err)) throw err;
       lastErr = err;
       if (attempt < attempts) {
         const delay = 1000 * 2 ** (attempt - 1);

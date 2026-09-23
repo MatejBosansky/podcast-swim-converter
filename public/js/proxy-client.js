@@ -17,7 +17,9 @@ export async function proxyFetch(targetUrl) {
     } catch {
       // ignore, keep default message
     }
-    throw new Error(message);
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
   }
   return res;
 }
