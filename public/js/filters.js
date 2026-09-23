@@ -61,6 +61,13 @@ export function buildFilters(preset, mono, slow) {
   chain.push(comp);
   if (exciter) chain.push(exciter);
   chain.push(loud);
+  // loudnorm upsamples to 192 kHz internally and nothing brings it back
+  // down: wav/flac/ogg came out at 192 kHz and m4a/mp4 at 96 kHz - ~4x the
+  // file size (enough to blow the browser's memory on a long wav) and a rate
+  // many hardware players can't play at all. aformat rather than aresample:
+  // an explicit aresample here leaves ffmpeg unable to pick a channel layout
+  // for encoders that accept any (wav/flac/aac), failing the conversion.
+  chain.push("aformat=sample_rates=44100");
   if (tempo) chain.push(tempo);
 
   return chain.filter(Boolean).join(",");
@@ -77,7 +84,12 @@ export const OUTPUT_FORMATS = {
   // whole point of this option. "video/mp4" is unambiguously tied to .mp4
   // everywhere, even though this file has no video track.
   mp4: { ext: "mp4", mime: "video/mp4", args: ["-c:a", "aac", "-b:a", "192k"] },
-  opus: { ext: "opus", mime: "audio/ogg", args: ["-c:a", "libopus", "-b:a", "128k"] },
+  // ffmpeg's own opus encoder, not libopus: libopus is broken in this
+  // ffmpeg.wasm build - on both the single- and multi-threaded cores it
+  // usually crashes ("memory access out of bounds") or hangs, especially on
+  // stereo input. The native one is flagged experimental, hence -strict -2,
+  // and only takes 48 kHz.
+  opus: { ext: "opus", mime: "audio/ogg", args: ["-c:a", "opus", "-strict", "-2", "-ar", "48000", "-b:a", "128k"] },
   ogg: { ext: "ogg", mime: "audio/ogg", args: ["-c:a", "libvorbis", "-q:a", "5"] },
   wav: { ext: "wav", mime: "audio/wav", args: ["-c:a", "pcm_s16le"] },
   flac: { ext: "flac", mime: "audio/flac", args: ["-c:a", "flac"] },
