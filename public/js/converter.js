@@ -216,7 +216,13 @@ async function runConversion(file, options, onProgress) {
     // "hangs" traced during testing - not a threading issue. We only ever
     // want audio, so drop video/attached-picture streams outright.
     const filterArgs = filters ? ["-af", filters] : [];
-    await ffmpeg.exec(["-i", inputName, "-vn", ...filterArgs, ...format.args, outputName]);
+    const exitCode = await ffmpeg.exec(["-i", inputName, "-vn", ...filterArgs, ...format.args, outputName]);
+    // exec() resolves (not rejects) when ffmpeg itself fails, leaving an
+    // empty output file behind - without this the job showed "Done" and the
+    // visitor downloaded a 0-byte file.
+    if (exitCode !== 0) {
+      throw new Error(`Conversion failed (ffmpeg exit code ${exitCode}).`);
+    }
 
     // Ad-insertion CDNs (e.g. Omny, which serves traffic.omny.fm) splice ads
     // into the stream per-request, and an occasional bad splice point makes
@@ -275,13 +281,18 @@ export async function convert(file, options, onProgress) {
     return new Blob([buffer], { type: format.mime });
   }
 
+  // Engine errors arrive as plain strings, not Error objects - the ffmpeg
+  // worker posts back `e.toString()` (vendor/ffmpeg/worker.js) - so a crash
+  // has to be recognized by its text; an instanceof check never matches.
+  const errorText = (err) => (err && err.message) || String(err);
+
   // Besides a stall (TimeoutError), the multi-threaded core can also hard-
-  // crash outright with a WASM trap (WebAssembly.RuntimeError) - confirmed
-  // on iOS WebKit, see isIOS() above. Both failure modes get the same
-  // remedy: kill the engine and retry once single-threaded.
+  // crash outright with a WASM trap - confirmed on iOS WebKit, see isIOS()
+  // above. Both failure modes get the same remedy: kill the engine and retry
+  // once single-threaded.
   const isRetryable = (err) =>
     err instanceof TimeoutError ||
-    (typeof WebAssembly !== "undefined" && err instanceof WebAssembly.RuntimeError);
+    /RuntimeError|memory access out of bounds|unreachable|Aborted\(/.test(errorText(err));
 
   // A long episode decoded to an uncompressed/lossless format (wav, flac)
   // can need close to a gigabyte of browser memory just for the output
@@ -290,15 +301,9 @@ export async function convert(file, options, onProgress) {
   // an ordinary Windows laptop. Retrying single-threaded wouldn't help (the
   // buffer is simply too big to allocate), so skip straight to a clear,
   // actionable message instead of the raw, cryptic browser error.
-  const isOutOfMemoryError = (err) => {
-    const message = (err && err.message) || String(err);
-    return (
-      err instanceof RangeError ||
-      /array buffer allocation failed/i.test(message) ||
-      /out of memory/i.test(message) ||
-      /cannot enlarge memory/i.test(message)
-    );
-  };
+  const isOutOfMemoryError = (err) =>
+    err instanceof RangeError ||
+    /array buffer allocation failed|out of memory|cannot enlarge memory|\bOOM\b/i.test(errorText(err));
   const oomError = () =>
     new Error("The converted file was too big for your browser to hold in memory. See the FAQ below.");
 
@@ -312,22 +317,26 @@ export async function convert(file, options, onProgress) {
       { stallMs: STALL_TIMEOUT_MS, maxMs: MAX_TOTAL_MS }
     );
 
+  // Every failure path throws away the engine: after a crash it fails every
+  // later exec on it too (confirmed in practice - one crashed job made every
+  // following job in the queue fail instantly until the page was reloaded).
   try {
     return await attempt();
   } catch (err) {
+    await resetEngine();
     if (isOutOfMemoryError(err)) throw oomError();
     if (!isRetryable(err)) throw err;
 
     const reason = err instanceof TimeoutError
       ? `stalled (${err.message}) - likely a multi-threaded ffmpeg.wasm deadlock`
-      : `crashed (${err.message}) - likely a multi-threaded ffmpeg.wasm/engine incompatibility`;
-    console.warn(`[converter] conversion ${reason}. Killing the engine and retrying once on the single-threaded core.`);
+      : `crashed (${errorText(err)}) - likely a multi-threaded ffmpeg.wasm/engine incompatibility`;
+    console.warn(`[converter] conversion ${reason}. Retrying once on a fresh single-threaded core.`);
     forceSingleThreaded = true;
-    await resetEngine();
 
     try {
       return await attempt();
     } catch (retryErr) {
+      await resetEngine();
       if (isOutOfMemoryError(retryErr)) throw oomError();
       if (retryErr instanceof TimeoutError) {
         throw new Error(
