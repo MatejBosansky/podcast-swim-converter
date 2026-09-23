@@ -8,8 +8,8 @@
 //   BROWSERS=firefox npm test
 //   BROWSERS=android npm test                  (Chrome on a USB-connected phone)
 //   BASE_URL=http://localhost:8788 npm test
-import { chromium, firefox, webkit, _android } from "playwright";
-import { spawn } from "node:child_process";
+import { chromium, firefox, webkit } from "playwright";
+import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 
 const BASE_URL = process.env.BASE_URL || "https://clearpodcasts.com";
@@ -318,39 +318,45 @@ async function openSafari() {
   };
 }
 
-// Chrome on an Android phone plugged in over USB. Needs USB debugging on,
-// and chrome://flags "Enable command line on non-rooted devices" enabled -
-// that's how Playwright starts Chrome with its automation switches.
+// Chrome on an Android phone plugged in over USB, with USB debugging on.
+// Attaches to the debugging connection Chrome already opens for USB
+// debugging (the one desktop Chrome's chrome://inspect uses) rather than
+// Playwright's Android launcher, which restarts Chrome with custom switches
+// and so needs the chrome://flags "Enable command line on non-rooted
+// devices" setting. The test runs in its own tab of the phone's Chrome and
+// closes it at the end.
 async function openAndroid() {
-  const [device] = await _android.devices();
-  if (!device) {
+  const adb = (...args) => execFileSync("adb", args, { encoding: "utf8" }).trim();
+  const connected = adb("devices").split("\n").slice(1).filter((line) => /\tdevice$/.test(line));
+  if (!connected.length) {
     throw new Error("no Android phone found - plug it in with USB debugging on and tap Allow on the phone (check with `adb devices`)");
   }
-  // Playwright passes its switches via this file; remove it afterwards so the
-  // phone's everyday Chrome doesn't keep launching with them.
-  const cleanup = () => device.shell("rm -f /data/local/tmp/chrome-command-line").catch(() => {});
-  await device.shell("am force-stop com.android.chrome");
-  let context;
-  try {
-    context = await Promise.race([
-      device.launchBrowser(),
-      sleep(30000).then(() => {
-        throw new Error('Chrome ignored the automation settings - in the phone\'s Chrome, enable chrome://flags "Enable command line on non-rooted devices" and tap Relaunch');
-      }),
-    ]);
-  } catch (err) {
-    await cleanup();
-    await device.close();
-    throw err;
+  // Chrome only offers the connection while it's running.
+  adb("shell", "am", "start", "-n", "com.android.chrome/com.google.android.apps.chrome.Main");
+  const port = 9223;
+  adb("forward", `tcp:${port}`, "localabstract:chrome_devtools_remote");
+  const unforward = () => { try { adb("forward", "--remove", `tcp:${port}`); } catch {} };
+  let browser;
+  for (let attempt = 1; !browser; attempt++) {
+    try {
+      browser = await chromium.connectOverCDP(`http://127.0.0.1:${port}`);
+    } catch (err) {
+      if (attempt >= 20) {
+        unforward();
+        throw new Error(`couldn't connect to Chrome on the phone: ${err.message.split("\n")[0]}`);
+      }
+      await sleep(500);
+    }
   }
-  const page = await context.newPage();
+  const page = await browser.contexts()[0].newPage();
+  await page.bringToFront();
   return {
     goto: (url) => page.goto(url, { waitUntil: "load", timeout: 60000 }),
     evaluate: (fn, arg) => page.evaluate(fn, arg),
     close: async () => {
-      await context.close().catch(() => {});
-      await cleanup();
-      await device.close();
+      await page.close().catch(() => {});
+      await browser.close().catch(() => {});
+      unforward();
     },
   };
 }

@@ -147,12 +147,12 @@ Safari opens its own window; clicking in it ends the test.
 
 `BROWSERS=android npm test` runs the same checks in Chrome on an Android
 phone connected over USB. One-time setup: install `adb`
-(`brew install --cask android-platform-tools`), turn on USB debugging on the
-phone (Settings → About phone → tap Build number 7 times, then Developer
-options → USB debugging), and in the phone's Chrome enable
-`chrome://flags` → "Enable command line on non-rooted devices". Keep the
-phone on Wi‑Fi with the screen on during a run (Developer options → Stay
-awake keeps it on while charging) - Android pauses a backgrounded Chrome.
+(`brew install --cask android-platform-tools`) and turn on USB debugging on
+the phone (Settings → About phone → tap Build number 7 times, then Developer
+options → USB debugging). No Chrome flags are needed: the test attaches to
+the debugging connection Chrome already opens for USB debugging and runs in
+its own tab. Keep the phone on Wi‑Fi and leave Chrome in front during a run -
+Android pauses a backgrounded Chrome.
 
 ```bash
 cd tests
