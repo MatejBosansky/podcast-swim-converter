@@ -82,6 +82,8 @@ const EXPECTED_KIND = { mp3: "mp3", m4a: "mp4", mp4: "mp4", opus: "opus", ogg: "
 function captureResults() {
   window.__results = [];
   window.__converterLog = [];
+  // Phones pause Chrome when the screen sleeps, which would stall a run.
+  navigator.wakeLock?.request("screen").catch(() => {});
   for (const level of ["debug", "warn"]) {
     const log = console[level].bind(console);
     console[level] = (...args) => {
@@ -324,14 +326,30 @@ async function openAndroid() {
   if (!device) {
     throw new Error("no Android phone found - plug it in with USB debugging on and tap Allow on the phone (check with `adb devices`)");
   }
+  // Playwright passes its switches via this file; remove it afterwards so the
+  // phone's everyday Chrome doesn't keep launching with them.
+  const cleanup = () => device.shell("rm -f /data/local/tmp/chrome-command-line").catch(() => {});
   await device.shell("am force-stop com.android.chrome");
-  const context = await device.launchBrowser();
+  let context;
+  try {
+    context = await Promise.race([
+      device.launchBrowser(),
+      sleep(30000).then(() => {
+        throw new Error('Chrome ignored the automation settings - in the phone\'s Chrome, enable chrome://flags "Enable command line on non-rooted devices" and tap Relaunch');
+      }),
+    ]);
+  } catch (err) {
+    await cleanup();
+    await device.close();
+    throw err;
+  }
   const page = await context.newPage();
   return {
     goto: (url) => page.goto(url, { waitUntil: "load", timeout: 60000 }),
     evaluate: (fn, arg) => page.evaluate(fn, arg),
     close: async () => {
       await context.close().catch(() => {});
+      await cleanup();
       await device.close();
     },
   };
