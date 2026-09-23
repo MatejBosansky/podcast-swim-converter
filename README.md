@@ -145,7 +145,7 @@ Safari needs a one-time setup: run `safaridriver --enable`, then turn on
 **Settings → Developer → Allow remote automation** in Safari. During a run
 Safari opens its own window; clicking in it ends the test.
 
-`BROWSERS=android npm test` runs the same checks in Chrome on an Android
+`npm test -- android` runs the same checks in Chrome on an Android
 phone connected over USB. One-time setup: install `adb`
 (`brew install --cask android-platform-tools`) and turn on USB debugging on
 the phone (Settings → About phone → tap Build number 7 times, then Developer
@@ -157,13 +157,15 @@ Android pauses a backgrounded Chrome.
 ```bash
 cd tests
 npm install
-npm test                                  # all three engines, live site
-BROWSERS=firefox npm test                 # one engine
+npm test                                  # default browsers, live site
+npm test -- msedge firefox                # pick browsers by name
 BASE_URL=http://localhost:8788 npm test   # a local dev server instead
 ```
 
-Chrome runs from your installed copy; Firefox and WebKit are downloaded by
-`npm test` on first run. Against the live site, a run shows up in the
+Browsers: `chromium` (your installed Chrome), `msedge` (installed Edge),
+`firefox`, `webkit`, `safari` (the real app, macOS only), `android`. The
+default is Chrome, Firefox, WebKit and Safari on macOS, and Edge and Firefox
+on Windows. Firefox and WebKit are downloaded by `npm test` on first run. Against the live site, a run shows up in the
 Cloudflare logs as ~100 requests from your own IP.
 
 ## Limitations

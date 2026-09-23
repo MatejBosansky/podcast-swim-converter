@@ -5,15 +5,21 @@
 // otherwise.
 //
 //   npm test                                   (from this folder)
-//   BROWSERS=firefox npm test
-//   BROWSERS=android npm test                  (Chrome on a USB-connected phone)
+//   npm test -- msedge firefox                 (pick browsers by name)
 //   BASE_URL=http://localhost:8788 npm test
+//
+// Browsers: chromium (installed Chrome), msedge (installed Edge), firefox,
+// webkit, safari (the real app, macOS only), android (Chrome on a
+// USB-connected phone).
 import { chromium, firefox, webkit } from "playwright";
 import { execFileSync, spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 
 const BASE_URL = process.env.BASE_URL || "https://clearpodcasts.com";
-const ENGINES = (process.env.BROWSERS || "chromium,firefox,webkit,safari").split(",").map((s) => s.trim());
+const DEFAULT_BROWSERS = { darwin: "chromium,firefox,webkit,safari", win32: "msedge,firefox" }[process.platform] || "chromium,firefox,webkit";
+const ENGINES = (process.argv.length > 2 ? process.argv.slice(2) : (process.env.BROWSERS || DEFAULT_BROWSERS).split(","))
+  .map((s) => s.trim())
+  .filter(Boolean);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const QUEUE_TIMEOUT_MS = 25 * 60 * 1000;
 
@@ -259,9 +265,10 @@ function judge(job, row, file) {
 }
 
 async function openPlaywright(name) {
-  const launcher = { chromium, firefox, webkit }[name];
-  if (!launcher) throw new Error(`unknown browser "${name}"`);
-  const browser = await launcher.launch(name === "chromium" ? { channel: "chrome" } : {});
+  const channel = { chromium: "chrome", msedge: "msedge" }[name];
+  const launcher = channel ? chromium : { firefox, webkit }[name];
+  if (!launcher) throw new Error(`unknown browser "${name}" - use chromium, msedge, firefox, webkit, safari or android`);
+  const browser = await launcher.launch(channel ? { channel } : {});
   const page = await browser.newPage();
   return {
     goto: (url) => page.goto(url, { waitUntil: "load" }),
