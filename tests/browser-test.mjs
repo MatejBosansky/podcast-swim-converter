@@ -108,11 +108,25 @@ async function queueShortest(page, count, opts, used) {
   }, { count, opts, used });
 }
 
-async function waitForQueue(page) {
+async function waitForQueue(page, name) {
   const start = Date.now();
+  let lastLine = "";
   while (Date.now() - start < QUEUE_TIMEOUT_MS) {
-    const busy = await page.evaluate(() =>
-      Boolean(document.querySelector("#jobs-body .badge-queued, #jobs-body .badge-downloading, #jobs-body .badge-processing")));
+    const { busy, done, failed, total } = await page.evaluate(() => {
+      const badges = [...document.querySelectorAll("#jobs-body .badge")];
+      const count = (cls) => badges.filter((b) => b.classList.contains(cls)).length;
+      return {
+        busy: badges.some((b) => /badge-(queued|downloading|processing)/.test(b.className)),
+        done: count("badge-done"),
+        failed: count("badge-error"),
+        total: badges.length,
+      };
+    });
+    const line = `  ${name}: ${done + failed}/${total} finished${failed ? `, ${failed} failed` : ""}`;
+    if (line !== lastLine) {
+      console.log(line);
+      lastLine = line;
+    }
     if (!busy) return true;
     await page.waitForTimeout(3000);
   }
@@ -202,7 +216,7 @@ async function runEngine(name) {
     }
   }
   const started = Date.now();
-  const finished = await waitForQueue(page);
+  const finished = await waitForQueue(page, name);
   const minutesTaken = (Date.now() - started) / 60000;
   const { rows, files } = await inspect(page);
   await browser.close();

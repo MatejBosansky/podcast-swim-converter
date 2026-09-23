@@ -130,6 +130,26 @@ line itself, so it never ends up in shell history). Run once; Cloudflare
 keeps the secret across future deploys. Without this, the site still
 deploys and works fine - only the PodcastIndex tab is affected.
 
+## Browser tests
+
+`tests/` drives the site in Chrome, Firefox and WebKit (Safari's engine)
+through [Playwright](https://playwright.dev): it queues downloads and
+conversions across every output format like a visitor would, then checks
+each file's format, sample rate and playable length. It has its own
+`package.json`, so Cloudflare's builds never install Playwright.
+
+```bash
+cd tests
+npm install
+npm test                                  # all three engines, live site
+BROWSERS=firefox npm test                 # one engine
+BASE_URL=http://localhost:8788 npm test   # a local dev server instead
+```
+
+Chrome runs from your installed copy; Firefox and WebKit are downloaded by
+`npm test` on first run. Against the live site, a run shows up in the
+Cloudflare logs as ~100 requests from your own IP.
+
 ## Limitations
 
 - **File size**: ffmpeg.wasm's WebAssembly heap tops out around 2GB total
