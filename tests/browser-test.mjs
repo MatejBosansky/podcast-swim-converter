@@ -6,8 +6,9 @@
 //
 //   npm test                                   (from this folder)
 //   BROWSERS=firefox npm test
+//   BROWSERS=android npm test                  (Chrome on a USB-connected phone)
 //   BASE_URL=http://localhost:8788 npm test
-import { chromium, firefox, webkit } from "playwright";
+import { chromium, firefox, webkit, _android } from "playwright";
 import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 
@@ -315,8 +316,30 @@ async function openSafari() {
   };
 }
 
+// Chrome on an Android phone plugged in over USB. Needs USB debugging on,
+// and chrome://flags "Enable command line on non-rooted devices" enabled -
+// that's how Playwright starts Chrome with its automation switches.
+async function openAndroid() {
+  const [device] = await _android.devices();
+  if (!device) {
+    throw new Error("no Android phone found - plug it in with USB debugging on and tap Allow on the phone (check with `adb devices`)");
+  }
+  await device.shell("am force-stop com.android.chrome");
+  const context = await device.launchBrowser();
+  const page = await context.newPage();
+  return {
+    goto: (url) => page.goto(url, { waitUntil: "load", timeout: 60000 }),
+    evaluate: (fn, arg) => page.evaluate(fn, arg),
+    close: async () => {
+      await context.close().catch(() => {});
+      await device.close();
+    },
+  };
+}
+
 async function runEngine(name) {
-  const page = name === "safari" ? await openSafari() : await openPlaywright(name);
+  const open = { safari: openSafari, android: openAndroid }[name];
+  const page = open ? await open() : await openPlaywright(name);
   let jobs, finished, minutesTaken, isolated, rows, files, converterLog;
   try {
     await page.goto(BASE_URL);

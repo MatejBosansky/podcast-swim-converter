@@ -145,6 +145,15 @@ Safari needs a one-time setup: run `safaridriver --enable`, then turn on
 **Settings → Developer → Allow remote automation** in Safari. During a run
 Safari opens its own window; clicking in it ends the test.
 
+`BROWSERS=android npm test` runs the same checks in Chrome on an Android
+phone connected over USB. One-time setup: install `adb`
+(`brew install --cask android-platform-tools`), turn on USB debugging on the
+phone (Settings → About phone → tap Build number 7 times, then Developer
+options → USB debugging), and in the phone's Chrome enable
+`chrome://flags` → "Enable command line on non-rooted devices". Keep the
+phone on Wi‑Fi with the screen on during a run (Developer options → Stay
+awake keeps it on while charging) - Android pauses a backgrounded Chrome.
+
 ```bash
 cd tests
 npm install
