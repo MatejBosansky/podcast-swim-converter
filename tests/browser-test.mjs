@@ -1,6 +1,8 @@
 // Drives the real site in Chrome, Firefox, WebKit and the real Safari app the
-// way a visitor would - RSS tab, List episodes, Convert - then checks every
-// resulting file. Runs against the live site unless BASE_URL says otherwise.
+// way visitors actually use it - search a show by name on the Apple Podcasts
+// tab (PodcastIndex as the backup), Browse episodes, Convert - then checks
+// every resulting file. Runs against the live site unless BASE_URL says
+// otherwise.
 //
 //   npm test                                   (from this folder)
 //   BROWSERS=firefox npm test
@@ -14,36 +16,61 @@ const ENGINES = (process.env.BROWSERS || "chromium,firefox,webkit,safari").split
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const QUEUE_TIMEOUT_MS = 25 * 60 * 1000;
 
-const FEEDS = {
-  npr: "https://feeds.npr.org/500005/podcast.xml",
-  sme: "https://www.omnycontent.com/d/playlist/67682ce6-d1e9-437d-bd7e-b12201270fe1/1b9163b9-0283-44eb-b3a9-b23d014269d6/f3c26c85-8543-46e4-8ca9-b23d01426a0b/podcast.rss",
-  sysk: "https://www.omnycontent.com/d/playlist/e73c998e-6e60-432f-8610-ae210140c5b1/a91018a4-ea4f-4130-bf55-ae270180c327/44710ecc-10bb-48d1-93c7-ae270180c33e/podcast.rss",
-  daily: "https://feeds.simplecast.com/Sl5CSM3S",
-  darknet: "https://podcast.darknetdiaries.com",
-  bbc: "https://podcasts.files.bbci.co.uk/p02nq0gn.rss",
-  m4aSource: "https://anchor.fm/s/736a9b4/podcast/rss",
-  videoSource: "https://www.tagesschau.de/multimedia/sendung/tagesschau_in_100_sekunden/podcast-ts100-video-100~podcast.xml",
+const TABS = {
+  apple: { tab: "itunes", input: "itunes-url", button: "itunes-btn", status: "itunes-status", candidates: "itunes-candidates", episodes: "itunes-episodes" },
+  podcastindex: { tab: "podcastindex", input: "pi-url", button: "pi-btn", status: "pi-status", candidates: "pi-candidates", episodes: "pi-episodes" },
 };
+// A show's episode list slower than this is reported as a warning.
+const SLOW_LIST_SECONDS = 15;
 
-// [feed, episodes, options, label] - always the shortest episodes not already
-// used, to keep a run quick. NPR is capped at 3: its 4th entry is a trailer
-// whose feed lists 5 min but the file is 34 s, which would look truncated.
+const RAW = { raw: true };
+// Each show is searched once and its jobs queued from that one episode list.
+// `match` picks the right search result ("Show name — Author"). Jobs take
+// the shortest episodes not already used, to keep a run quick. NPR stays at
+// 3 jobs: its 4th entry is a trailer whose feed lists 5 min but the file is
+// 34 s, which would look truncated.
 const PLAN = [
-  ["sme", 2, { raw: true }, "download only"],
-  ["sysk", 1, { raw: true }, "download only"],
-  ["daily", 1, { raw: true }, "download only"],
-  ["npr", 1, { raw: true }, "download only"],
-  ["darknet", 1, { raw: true }, "download only"],
-  ["npr", 1, { format: "mp3", preset: "mild", mono: true }, "mp3 mild mono"],
-  ["npr", 1, { format: "m4a", preset: "strong", mono: true }, "m4a strong mono"],
-  ["sme", 1, { format: "opus", preset: "mild", mono: false }, "opus mild stereo"],
-  ["sme", 1, { format: "wav", preset: "mild", mono: true }, "wav mild mono"],
-  ["sme", 1, { format: "flac", preset: "strong", mono: false }, "flac strong stereo"],
-  ["videoSource", 1, { format: "ogg", preset: "none", mono: false, slow: "0.93" }, "ogg 0.93x (video source)"],
-  ["daily", 1, { format: "mp4", preset: "mild", mono: true, slow: "1.25" }, "mp4 mild mono 1.25x"],
-  ["m4aSource", 1, { format: "mp3", preset: "mild", mono: true }, "m4a source -> mp3"],
-  ["m4aSource", 1, { format: "m4a", preset: "none", mono: false }, "m4a pass-through"],
-  ["bbc", 1, { format: "mp3", preset: "mild", mono: true }, "BBC http link -> mp3"],
+  { via: "apple", query: "Dobré ráno SME", match: "denníka SME", jobs: [
+    [2, RAW, "download only"],
+    [1, { format: "opus", preset: "mild", mono: false }, "opus mild stereo"],
+    [1, { format: "wav", preset: "mild", mono: true }, "wav mild mono"],
+    [1, { format: "flac", preset: "strong", mono: false }, "flac strong stereo"],
+  ] },
+  { via: "apple", query: "Stuff You Should Know", match: "Stuff You Should Know —", jobs: [
+    [1, RAW, "download only"],
+  ] },
+  { via: "apple", query: "The Daily New York Times", match: "The Daily — The New York Times", jobs: [
+    [1, RAW, "download only"],
+    [1, { format: "mp4", preset: "mild", mono: true, slow: "1.25" }, "mp4 mild mono 1.25x"],
+  ] },
+  { via: "apple", query: "NPR News Now", match: "NPR News Now —", jobs: [
+    [1, RAW, "download only"],
+    [1, { format: "mp3", preset: "mild", mono: true }, "mp3 mild mono"],
+    [1, { format: "m4a", preset: "strong", mono: true }, "m4a strong mono"],
+  ] },
+  { via: "apple", query: "Darknet Diaries", match: "Darknet Diaries —", jobs: [
+    [1, RAW, "download only"],
+  ] },
+  { via: "apple", query: "BBC Global News Podcast", match: "Global News Podcast —", jobs: [
+    [1, { format: "mp3", preset: "mild", mono: true }, "mp3 mild mono (http:// audio)"],
+  ] },
+  { via: "apple", query: "DeliaTech Talk", match: "DeliaTech", jobs: [
+    [1, { format: "mp3", preset: "mild", mono: true }, "m4a source -> mp3"],
+    [1, { format: "m4a", preset: "none", mono: false }, "m4a pass-through"],
+  ] },
+  { via: "apple", query: "tagesschau in 100 Sekunden", match: "tagesschau in 100 Sekunden —", jobs: [
+    [1, { format: "ogg", preset: "none", mono: false, slow: "0.93" }, "ogg 0.93x (video podcast)"],
+  ] },
+  // The backup path, for when Apple's search doesn't find a show.
+  { via: "podcastindex", query: "Dobré ráno SME", match: "denníka SME", jobs: [
+    [1, { format: "mp3", preset: "mild", mono: true }, "mp3 mild mono"],
+  ] },
+  { via: "podcastindex", query: "Stuff You Should Know", match: "Stuff You Should Know —", jobs: [
+    [1, RAW, "download only"],
+  ] },
+  { via: "podcastindex", query: "Darknet Diaries", match: "Darknet Diaries —", jobs: [
+    [1, { format: "m4a", preset: "strong", mono: true }, "m4a strong mono"],
+  ] },
 ];
 
 const EXPECTED_KIND = { mp3: "mp3", m4a: "mp4", mp4: "mp4", opus: "opus", ogg: "vorbis", wav: "wav", flac: "flac" };
@@ -74,23 +101,40 @@ function captureResults() {
   };
 }
 
-async function loadFeed(page, feedUrl) {
-  return page.evaluate(async (url) => {
-    document.querySelector('.tab-btn[data-tab="rss"]').click();
-    document.getElementById("rss-url").value = url;
-    document.getElementById("rss-list-btn").click();
-    for (let i = 0; i < 160; i++) {
-      await new Promise((r) => setTimeout(r, 250));
-      const err = document.querySelector("#rss-status .error-text");
-      if (err) return { error: err.textContent };
-      if (document.querySelector("#rss-episodes .episode-row")) return {};
+// Searches a show by name, picks the matching result and presses "Browse
+// episodes". Returns how long the episode list took to appear.
+async function openShow(page, ids, query, match) {
+  return page.evaluate(async ({ ids, query, match }) => {
+    const $ = (id) => document.getElementById(id);
+    const waitFor = async (check, ms) => {
+      for (let t = 0; t < ms; t += 250) {
+        const hit = check();
+        if (hit) return hit;
+        await new Promise((r) => setTimeout(r, 250));
+      }
+      return null;
+    };
+    const statusError = () => $(ids.status).querySelector(".error-text")?.textContent;
+    document.querySelector(`.tab-btn[data-tab="${ids.tab}"]`).click();
+    $(ids.input).value = query;
+    $(ids.button).click();
+    const searched = await waitFor(() => statusError() || $(ids.candidates).querySelector(".candidate-row"), 20000);
+    if (!searched || typeof searched === "string") return { error: searched || "no search results within 20s" };
+    const results = [...$(ids.candidates).querySelectorAll(".candidate-row")];
+    const pick = results.find((r) => r.textContent.toLowerCase().includes(match.toLowerCase()));
+    if (!pick) {
+      return { error: `no result matching "${match}" (got: ${results.map((r) => r.querySelector("span").textContent).join(" | ").slice(0, 200)})` };
     }
-    return { error: "feed didn't load within 40s" };
-  }, feedUrl);
+    const start = performance.now();
+    pick.querySelector("button").click();
+    const listed = await waitFor(() => statusError() || $(ids.episodes).querySelector(".episode-row"), 90000);
+    if (!listed || typeof listed === "string") return { error: listed || "episode list didn't appear within 90s" };
+    return { seconds: (performance.now() - start) / 1000 };
+  }, { ids, query, match });
 }
 
-async function queueShortest(page, count, opts, used) {
-  return page.evaluate(({ count, opts, used }) => {
+async function queueShortest(page, episodesId, count, opts, used) {
+  return page.evaluate(({ episodesId, count, opts, used }) => {
     const minutes = (meta) => {
       const h = /(\d+)h\s*(\d+)m/.exec(meta);
       if (h) return Number(h[1]) * 60 + Number(h[2]);
@@ -106,7 +150,7 @@ async function queueShortest(page, count, opts, used) {
       document.getElementById("opt-slow").value = opts.slow || "";
       document.getElementById("opt-format").value = opts.format;
     }
-    const picks = [...document.querySelectorAll("#rss-episodes .episode-row")]
+    const picks = [...document.querySelectorAll(`#${episodesId} .episode-row`)]
       .map((row) => ({
         title: row.querySelector("span").textContent,
         minutes: minutes(row.querySelector(".meta")?.textContent || ""),
@@ -117,7 +161,7 @@ async function queueShortest(page, count, opts, used) {
       .slice(0, count);
     picks.forEach((x) => x.button.click());
     return picks.map(({ title, minutes }) => ({ title, minutes }));
-  }, { count, opts, used });
+  }, { episodesId, count, opts, used });
 }
 
 async function waitForQueue(page, name) {
@@ -281,15 +325,19 @@ async function runEngine(name) {
 
     jobs = [];
     const used = [];
-    for (const [feed, count, opts, label] of PLAN) {
-      const loaded = await loadFeed(page, FEEDS[feed]);
-      if (loaded.error) {
-        jobs.push({ label, feed, opts, title: `(${feed} feed)`, minutes: NaN, feedError: loaded.error });
-        continue;
-      }
-      for (const pick of await queueShortest(page, count, opts, used)) {
-        used.push(pick.title);
-        jobs.push({ label, feed, opts, ...pick });
+    for (const show of PLAN) {
+      const ids = TABS[show.via];
+      const via = show.via === "apple" ? "Apple" : "PodcastIndex";
+      const opened = await openShow(page, ids, show.query, show.match);
+      for (const [count, opts, label] of show.jobs) {
+        if (opened.error) {
+          jobs.push({ label, via, opts, title: `(search "${show.query}")`, minutes: NaN, setupError: opened.error });
+          continue;
+        }
+        for (const pick of await queueShortest(page, ids.episodes, count, opts, used)) {
+          used.push(pick.title);
+          jobs.push({ label, via, opts, listSeconds: opened.seconds, ...pick });
+        }
       }
     }
     const started = Date.now();
@@ -301,13 +349,18 @@ async function runEngine(name) {
   }
 
   const results = jobs.map((job) => {
-    const [verdict, note] = job.feedError
-      ? ["FAIL", `feed error: ${job.feedError}`]
+    let [verdict, note] = job.setupError
+      ? ["FAIL", job.setupError]
       : judge(job, rows.find((r) => r.title === job.title), files[job.title]);
+    if (job.listSeconds > SLOW_LIST_SECONDS) {
+      if (verdict === "OK") verdict = "WARN";
+      note = [note, `episode list took ${Math.round(job.listSeconds)}s`].filter(Boolean).join("; ");
+    }
     const f = files[job.title];
     return {
+      via: job.via,
       test: job.label,
-      episode: job.title.slice(0, 38),
+      episode: job.title.slice(0, 34),
       result: verdict,
       file: f ? `${f.kind}${f.rate ? " @" + f.rate : ""}, ${f.mb.toFixed(1)} MB` : "",
       note,

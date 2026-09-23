@@ -133,10 +133,17 @@ deploys and works fine - only the PodcastIndex tab is affected.
 ## Browser tests
 
 `tests/` drives the site in Chrome, Firefox and WebKit (Safari's engine)
-through [Playwright](https://playwright.dev): it queues downloads and
-conversions across every output format like a visitor would, then checks
-each file's format, sample rate and playable length. It has its own
-`package.json`, so Cloudflare's builds never install Playwright.
+through [Playwright](https://playwright.dev), plus the real Safari app
+through Apple's `safaridriver`. It follows the path visitors take - search a
+show on the Apple Podcasts tab (and PodcastIndex, the backup), Browse
+episodes, Convert - across every output format, then checks each file's
+format, sample rate and playable length, and flags any show whose episode
+list is slow to appear. It has its own `package.json`, so Cloudflare's
+builds never install Playwright.
+
+Safari needs a one-time setup: run `safaridriver --enable`, then turn on
+**Settings → Developer → Allow remote automation** in Safari. During a run
+Safari opens its own window; clicking in it ends the test.
 
 ```bash
 cd tests
