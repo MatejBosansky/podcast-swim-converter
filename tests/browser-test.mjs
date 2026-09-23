@@ -1,4 +1,4 @@
-// Drives the real site in Chrome, Firefox and WebKit (Safari's engine) the
+// Drives the real site in Chrome, Firefox, WebKit and the real Safari app the
 // way a visitor would - RSS tab, List episodes, Convert - then checks every
 // resulting file. Runs against the live site unless BASE_URL says otherwise.
 //
@@ -6,10 +6,12 @@
 //   BROWSERS=firefox npm test
 //   BASE_URL=http://localhost:8788 npm test
 import { chromium, firefox, webkit } from "playwright";
+import { spawn } from "node:child_process";
 import { mkdir, writeFile } from "node:fs/promises";
 
 const BASE_URL = process.env.BASE_URL || "https://clearpodcasts.com";
-const ENGINES = (process.env.BROWSERS || "chromium,firefox,webkit").split(",").map((s) => s.trim());
+const ENGINES = (process.env.BROWSERS || "chromium,firefox,webkit,safari").split(",").map((s) => s.trim());
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const QUEUE_TIMEOUT_MS = 25 * 60 * 1000;
 
 const FEEDS = {
@@ -46,10 +48,20 @@ const PLAN = [
 
 const EXPECTED_KIND = { mp3: "mp3", m4a: "mp4", mp4: "mp4", opus: "opus", ogg: "vorbis", wav: "wav", flac: "flac" };
 
-// Captures every finished file: the app hands each result to
-// URL.createObjectURL while its row still shows as in progress.
+// Captures every finished file (the app hands each result to
+// URL.createObjectURL while its row still shows as in progress) and the
+// converter's own log lines, which is how an engine crash-retry shows up.
 function captureResults() {
   window.__results = [];
+  window.__converterLog = [];
+  for (const level of ["debug", "warn"]) {
+    const log = console[level].bind(console);
+    console[level] = (...args) => {
+      const text = args.join(" ");
+      if (text.includes("[converter]")) window.__converterLog.push(text);
+      log(...args);
+    };
+  }
   const original = URL.createObjectURL.bind(URL);
   URL.createObjectURL = (obj) => {
     const url = original(obj);
@@ -128,7 +140,7 @@ async function waitForQueue(page, name) {
       lastLine = line;
     }
     if (!busy) return true;
-    await page.waitForTimeout(3000);
+    await sleep(3000);
   }
   return false;
 }
@@ -170,7 +182,7 @@ async function inspect(page) {
       });
       files[r.title] = { kind, rate, mb: r.blob.size / 1048576, played };
     }
-    return { rows, files };
+    return { rows, files, converterLog: window.__converterLog };
   });
 }
 
@@ -192,34 +204,101 @@ function judge(job, row, file) {
   return ["OK", ""];
 }
 
-async function runEngine(name) {
+async function openPlaywright(name) {
   const launcher = { chromium, firefox, webkit }[name];
+  if (!launcher) throw new Error(`unknown browser "${name}"`);
   const browser = await launcher.launch(name === "chromium" ? { channel: "chrome" } : {});
   const page = await browser.newPage();
-  const converterLog = [];
-  page.on("console", (msg) => { if (msg.text().includes("[converter]")) converterLog.push(msg.text()); });
-  await page.addInitScript(captureResults);
-  await page.goto(BASE_URL, { waitUntil: "load" });
-  const isolated = await page.evaluate(() => self.crossOriginIsolated);
+  return {
+    goto: (url) => page.goto(url, { waitUntil: "load" }),
+    evaluate: (fn, arg) => page.evaluate(fn, arg),
+    close: () => browser.close(),
+  };
+}
 
-  const jobs = [];
-  const used = [];
-  for (const [feed, count, opts, label] of PLAN) {
-    const loaded = await loadFeed(page, FEEDS[feed]);
-    if (loaded.error) {
-      jobs.push({ label, feed, opts, title: `(${feed} feed)`, minutes: NaN, feedError: loaded.error });
-      continue;
-    }
-    for (const pick of await queueShortest(page, count, opts, used)) {
-      used.push(pick.title);
-      jobs.push({ label, feed, opts, ...pick });
+// The real Safari app, through Apple's safaridriver (plain W3C WebDriver over
+// HTTP) - Playwright's "webkit" is its own build of the engine, not Safari.
+// Opens a visible Safari window; touching it ends the automation session.
+async function openSafari() {
+  const port = 4545;
+  const base = `http://127.0.0.1:${port}`;
+  const driver = spawn("safaridriver", ["-p", String(port)], { stdio: "ignore" });
+  const call = async (method, path, body) => {
+    const res = await fetch(base + path, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: body && JSON.stringify(body),
+    });
+    const json = await res.json();
+    if (!res.ok) throw new Error(json.value?.message || `WebDriver HTTP ${res.status}`);
+    return json.value;
+  };
+  for (let i = 0; ; i++) {
+    try {
+      await fetch(base + "/status");
+      break;
+    } catch {
+      if (i > 40) {
+        driver.kill();
+        throw new Error("safaridriver didn't start");
+      }
+      await sleep(250);
     }
   }
-  const started = Date.now();
-  const finished = await waitForQueue(page, name);
-  const minutesTaken = (Date.now() - started) / 60000;
-  const { rows, files } = await inspect(page);
-  await browser.close();
+  let sessionId;
+  try {
+    ({ sessionId } = await call("POST", "/session", { capabilities: { alwaysMatch: { browserName: "safari" } } }));
+  } catch (err) {
+    driver.kill();
+    throw new Error(`${err.message} (one-time setup: run \`safaridriver --enable\`, and turn on "Allow remote automation" in Safari's Developer settings)`);
+  }
+  await call("POST", `/session/${sessionId}/timeouts`, { script: 15 * 60 * 1000, pageLoad: 60000 });
+  return {
+    goto: (url) => call("POST", `/session/${sessionId}/url`, { url }),
+    evaluate: async (fn, arg) => {
+      const script = `const done = arguments[arguments.length - 1];
+        Promise.resolve((${fn})(arguments[0])).then(
+          (value) => done({ value }),
+          (e) => done({ error: String((e && e.message) || e) }));`;
+      const out = await call("POST", `/session/${sessionId}/execute/async`, { script, args: [arg ?? null] });
+      if (out?.error) throw new Error(out.error);
+      return out?.value;
+    },
+    close: async () => {
+      await call("DELETE", `/session/${sessionId}`).catch(() => {});
+      driver.kill();
+    },
+  };
+}
+
+async function runEngine(name) {
+  const page = name === "safari" ? await openSafari() : await openPlaywright(name);
+  let jobs, finished, minutesTaken, isolated, rows, files, converterLog;
+  try {
+    await page.goto(BASE_URL);
+    await page.evaluate(captureResults);
+    isolated = await page.evaluate(() => self.crossOriginIsolated);
+
+    jobs = [];
+    const used = [];
+    for (const [feed, count, opts, label] of PLAN) {
+      const loaded = await loadFeed(page, FEEDS[feed]);
+      if (loaded.error) {
+        jobs.push({ label, feed, opts, title: `(${feed} feed)`, minutes: NaN, feedError: loaded.error });
+        continue;
+      }
+      for (const pick of await queueShortest(page, count, opts, used)) {
+        used.push(pick.title);
+        jobs.push({ label, feed, opts, ...pick });
+      }
+    }
+    const started = Date.now();
+    finished = await waitForQueue(page, name);
+    minutesTaken = (Date.now() - started) / 60000;
+    ({ rows, files, converterLog } = await inspect(page));
+  } finally {
+    await page.close();
+  }
 
   const results = jobs.map((job) => {
     const [verdict, note] = job.feedError
@@ -237,7 +316,10 @@ async function runEngine(name) {
   return {
     engine: name,
     crossOriginIsolated: isolated,
-    engineCore: converterLog.find((l) => l.includes("loading ffmpeg engine"))?.match(/\((.+)\)/)?.[1] || "?",
+    // The converter picks its multi-threaded core whenever the page is
+    // cross-origin isolated (except on iOS); its "loading" log line can fire
+    // before captureResults is installed, so it isn't a reliable source.
+    engineCore: isolated ? "core-mt" : "core",
     crashRetries: converterLog.filter((l) => l.includes("Retrying")),
     finished,
     minutesTaken: Number(minutesTaken.toFixed(1)),
