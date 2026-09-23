@@ -323,16 +323,19 @@ async function openSafari() {
 // debugging (the one desktop Chrome's chrome://inspect uses) rather than
 // Playwright's Android launcher, which restarts Chrome with custom switches
 // and so needs the chrome://flags "Enable command line on non-rooted
-// devices" setting. The test runs in its own tab of the phone's Chrome and
-// closes it at the end.
+// devices" setting. The test page is opened like a tapped link (an Android
+// VIEW intent), which puts it in a foreground tab - a tab created over the
+// debugging connection opens in the background, where Android freezes it
+// and it never finishes loading. The tab is closed at the end.
 async function openAndroid() {
   const adb = (...args) => execFileSync("adb", args, { encoding: "utf8" }).trim();
   const connected = adb("devices").split("\n").slice(1).filter((line) => /\tdevice$/.test(line));
   if (!connected.length) {
     throw new Error("no Android phone found - plug it in with USB debugging on and tap Allow on the phone (check with `adb devices`)");
   }
-  // Chrome only offers the connection while it's running.
-  adb("shell", "am", "start", "-n", "com.android.chrome/com.google.android.apps.chrome.Main");
+  const testUrl = new URL(BASE_URL);
+  testUrl.searchParams.set("autotest", String(Date.now()));
+  adb("shell", "am", "start", "-a", "android.intent.action.VIEW", "-d", testUrl.href, "com.android.chrome");
   const port = 9223;
   adb("forward", `tcp:${port}`, "localabstract:chrome_devtools_remote");
   const unforward = () => { try { adb("forward", "--remove", `tcp:${port}`); } catch {} };
@@ -348,10 +351,18 @@ async function openAndroid() {
       await sleep(500);
     }
   }
-  const page = await browser.contexts()[0].newPage();
-  await page.bringToFront();
+  let page;
+  for (let i = 0; i < 40 && !page; i++) {
+    page = browser.contexts()[0].pages().find((p) => p.url() === testUrl.href);
+    if (!page) await sleep(500);
+  }
+  if (!page) {
+    await browser.close().catch(() => {});
+    unforward();
+    throw new Error("Chrome on the phone didn't open the test page within 20s - is the phone unlocked?");
+  }
   return {
-    goto: (url) => page.goto(url, { waitUntil: "load", timeout: 60000 }),
+    goto: () => page.waitForLoadState("load", { timeout: 60000 }),
     evaluate: (fn, arg) => page.evaluate(fn, arg),
     close: async () => {
       await page.close().catch(() => {});
